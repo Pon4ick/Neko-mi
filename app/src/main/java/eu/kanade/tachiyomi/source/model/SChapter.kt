@@ -5,9 +5,20 @@ import eu.kanade.tachiyomi.data.database.models.MergeType
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import java.io.Serializable
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.constants.Constants
 
 interface SChapter : Serializable {
+    data class Thumbnail(val url: String, val aspectRatio: Double) : Serializable
+
+    var thumbnail: Thumbnail?
+    var hasMusic: Boolean
+    var memo: JsonObject
+    var scanlators: List<String>
+        get() = scanlator?.split(", ").orEmpty()
+        set(value) {
+            scanlator = value.joinToString(", ").ifEmpty { null }
+        }
 
     var url: String
 

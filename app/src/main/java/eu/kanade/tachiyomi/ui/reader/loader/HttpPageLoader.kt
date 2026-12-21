@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.nekomanga.data.extensions.imageKey
 import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.logging.TimberKt
 import uy.kohesive.injekt.Injekt
@@ -100,7 +101,7 @@ class HttpPageLoader(
      */
     override suspend fun loadPage(page: ReaderPage) {
         withIOContext {
-            val imageUrl = page.imageUrl
+            val imageUrl = page.imageUrl?.let(source::imageKey)
 
             // Check if the image has been deleted
             if (
@@ -189,7 +190,8 @@ class HttpPageLoader(
      */
     private suspend fun collectPage(page: ReaderPage, force: Boolean) {
         try {
-            val imageUrl = page.imageUrl!!
+            if (page.imageUrl.isNullOrBlank()) page.imageUrl = source.getImageUrl(page)
+            val imageUrl = source.imageKey(requireNotNull(page.imageUrl))
             if (force || !chapterCache.isImageInCache(imageUrl)) {
                 page.status = Page.State.DOWNLOAD_IMAGE
                 val imageResponse = source.getImage(page)

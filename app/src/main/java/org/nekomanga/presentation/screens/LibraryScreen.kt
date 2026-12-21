@@ -22,6 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +50,11 @@ import org.nekomanga.R
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.logging.TimberKt
 import org.nekomanga.presentation.components.AppBar
+import org.nekomanga.presentation.components.LocalBrowseBadges
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.dialog.ConfirmationDialog
 import org.nekomanga.presentation.components.scaffold.RootScaffold
+import org.nekomanga.presentation.extensions.collectAsStateWithLifecycle as collectPreference
 import org.nekomanga.presentation.screens.library.HorizontalCategoriesPage
 import org.nekomanga.presentation.screens.library.LibraryBottomSheet
 import org.nekomanga.presentation.screens.library.LibraryBottomSheetScreen
@@ -170,18 +173,26 @@ fun LibraryScreen(
             )
         }
 
-    LibraryWrapper(
-        navigationRail = navigationRail,
-        bottomBar = bottomBar,
-        mainDropdown = mainDropdown,
-        mainDropdownShowing = mainDropdownShowing,
-        libraryStateFlow = libraryViewModel.libraryScreenState,
-        onSearchLoaded = libraryViewModel::clearInitialSearch,
-        libraryScreenActions = libraryScreenActions,
-        librarySheetActions = librarySheetActions,
-        libraryCategoryActions = libraryCategoryActions,
-        windowSizeClass = windowSizeClass,
-    )
+    val showSourceBadges by
+        remember(libraryViewModel) { libraryViewModel.preferences.showLibrarySourceBadges() }
+            .collectPreference()
+    CompositionLocalProvider(
+        LocalBrowseBadges provides
+            org.nekomanga.presentation.components.badgeStyle(showSourceBadges),
+    ) {
+        LibraryWrapper(
+            navigationRail = navigationRail,
+            bottomBar = bottomBar,
+            mainDropdown = mainDropdown,
+            mainDropdownShowing = mainDropdownShowing,
+            libraryStateFlow = libraryViewModel.libraryScreenState,
+            onSearchLoaded = libraryViewModel::clearInitialSearch,
+            libraryScreenActions = libraryScreenActions,
+            librarySheetActions = librarySheetActions,
+            libraryCategoryActions = libraryCategoryActions,
+            windowSizeClass = windowSizeClass,
+        )
+    }
 }
 
 @Composable

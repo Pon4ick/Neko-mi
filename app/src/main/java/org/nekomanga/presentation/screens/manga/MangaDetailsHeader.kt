@@ -21,6 +21,7 @@ import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -42,6 +43,17 @@ import org.nekomanga.presentation.components.nekoRippleConfiguration
 import org.nekomanga.presentation.components.theme.ThemeColorState
 import org.nekomanga.presentation.theme.Size
 
+class MangaHeaderActions(
+    val toggleFavorite: () -> Unit,
+    val onCategoriesClick: () -> Unit,
+    val onTrackingClick: () -> Unit,
+    val onArtworkClick: () -> Unit,
+    val onSimilarClick: () -> Unit,
+    val onMergeClick: () -> Unit,
+    val onLinksClick: () -> Unit,
+    val onShareClick: () -> Unit,
+)
+
 @Composable
 fun MangaDetailsHeader(
     mangaDetailScreenState: MangaConstants.MangaDetailScreenState,
@@ -50,17 +62,10 @@ fun MangaDetailsHeader(
     isLoggedIntoTrackers: Boolean,
     themeColorState: ThemeColorState,
     generatePalette: (Drawable) -> Unit,
-    toggleFavorite: () -> Unit,
-    onCategoriesClick: () -> Unit,
-    onTrackingClick: () -> Unit,
-    onArtworkClick: () -> Unit,
-    onSimilarClick: () -> Unit,
-    onMergeClick: () -> Unit,
-    onLinksClick: () -> Unit,
-    onShareClick: () -> Unit,
+    actions: MangaHeaderActions? = null,
     descriptionActions: DescriptionActions,
     informationActions: InformationActions,
-    onQuickReadClick: () -> Unit,
+    onQuickReadClick: (() -> Unit)?,
 ) {
     CompositionLocalProvider(
         LocalRippleConfiguration provides themeColorState.rippleConfiguration,
@@ -127,30 +132,55 @@ fun MangaDetailsHeader(
                         exit = fadeOut() + shrinkVertically(),
                     ) {
                         Column(modifier = Modifier.padding(bottom = Size.medium)) {
-                            Gap(Size.medium)
-                            ButtonBlock(
-                                hideButtonText = mangaDetailScreenState.general.hideButtonText,
-                                isInitialized = mangaDetailScreenState.manga.initialized,
-                                mergedCount =
-                                    if (
-                                        mangaDetailScreenState.manga.isMerged
-                                            is MergeConstants.IsMergedManga.Yes
+                            if (informationActions.sourceName.isNotBlank())
+                                TextButton(
+                                    informationActions.sourceClick,
+                                    Modifier.padding(horizontal = Size.small),
+                                ) {
+                                    Text(
+                                        informationActions.sourceName,
+                                        color = themeColorState.primaryColor,
                                     )
-                                        mangaDetailScreenState.manga.isMerged.mergedMangaList.size
-                                    else 0,
-                                inLibrary = mangaDetailScreenState.manga.inLibrary,
-                                loggedIntoTrackers = isLoggedIntoTrackers,
-                                trackServiceCount = mangaDetailScreenState.track.trackServiceCount,
-                                themeColorState = themeColorState,
-                                toggleFavorite = toggleFavorite,
-                                trackingClick = onTrackingClick,
-                                artworkClick = onArtworkClick,
-                                similarClick = onSimilarClick,
-                                mergeClick = onMergeClick,
-                                linksClick = onLinksClick,
-                                shareClick = onShareClick,
-                                moveCategories = onCategoriesClick,
-                            )
+                                }
+                            if (actions != null)
+                                with(actions) {
+                                    ButtonBlock(
+                                        isDex = mangaDetailScreenState.manga.isDex,
+                                        hasArtwork =
+                                            mangaDetailScreenState.manga.run {
+                                                isDex || alternativeArtwork.isNotEmpty()
+                                            },
+                                        hasLinks =
+                                            mangaDetailScreenState.manga.run {
+                                                isDex || externalLinks.isNotEmpty()
+                                            },
+                                        hideButtonText =
+                                            mangaDetailScreenState.general.hideButtonText,
+                                        isInitialized = mangaDetailScreenState.manga.initialized,
+                                        mergedCount =
+                                            if (
+                                                mangaDetailScreenState.manga.isMerged
+                                                    is MergeConstants.IsMergedManga.Yes
+                                            )
+                                                mangaDetailScreenState.manga.isMerged
+                                                    .mergedMangaList
+                                                    .size
+                                            else 0,
+                                        inLibrary = mangaDetailScreenState.manga.inLibrary,
+                                        loggedIntoTrackers = isLoggedIntoTrackers,
+                                        trackServiceCount =
+                                            mangaDetailScreenState.track.trackServiceCount,
+                                        themeColorState = themeColorState,
+                                        toggleFavorite = toggleFavorite,
+                                        trackingClick = onTrackingClick,
+                                        artworkClick = onArtworkClick,
+                                        similarClick = onSimilarClick,
+                                        mergeClick = onMergeClick,
+                                        linksClick = onLinksClick,
+                                        shareClick = onShareClick,
+                                        moveCategories = onCategoriesClick,
+                                    )
+                                }
                         }
                     }
                 }
@@ -163,7 +193,7 @@ fun MangaDetailsHeader(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 Column {
-                    if (isTablet) {
+                    if (isTablet && onQuickReadClick != null) {
                         QuickReadButton(
                             quickReadText =
                                 mangaDetailScreenState.chapters.nextUnreadChapter.text.asString(),
@@ -187,7 +217,7 @@ fun MangaDetailsHeader(
                         },
                         descriptionActions = descriptionActions,
                     )
-                    if (!isTablet) {
+                    if (!isTablet && onQuickReadClick != null) {
                         QuickReadButton(
                             quickReadText =
                                 mangaDetailScreenState.chapters.nextUnreadChapter.text.asString(),

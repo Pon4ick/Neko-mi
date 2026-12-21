@@ -110,6 +110,7 @@ class ReaderViewModelFailedChapterTest {
 
         val readerPreferences: ReaderPreferences = mockk(relaxed = true)
         every { readerPreferences.defaultReadingMode() } returns preference(0)
+        every { readerPreferences.detectWebtoonPages() } returns preference(false)
         val securityPreferences: SecurityPreferences = mockk(relaxed = true)
         every { securityPreferences.incognitoMode() } returns preference(true)
 

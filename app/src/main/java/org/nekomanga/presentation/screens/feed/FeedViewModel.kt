@@ -485,7 +485,7 @@ constructor(
         viewModelScope.launchIO {
             feedRepository.markChapter(simpleChapter.toChapterItem(), ChapterMarkActions.Unread())
 
-            feedRepository.deleteHistoryForChapter(simpleChapter.url)
+            feedRepository.deleteHistoryForChapter(simpleChapter.id)
             val index =
                 _historyScreenPagingState.value.historyFeedMangaList.indexOfFirst {
                     it.mangaId == feedManga.mangaId

@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReaderTheme
 import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 import org.nekomanga.core.preferences.PreferenceValues
+import tachiyomi.core.preference.Preference
 import tachiyomi.core.preference.PreferenceStore
 import tachiyomi.core.preference.getEnum
 
@@ -40,6 +41,16 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     fun colorFilterValue() = this.preferenceStore.getInt("color_filter_value")
 
     fun colorFilterMode() = this.preferenceStore.getInt("color_filter_mode")
+
+    fun detectWebtoonPages() = preferenceStore.getBoolean("detect_webtoon_pages", false)
+
+    fun webtoonPageThreshold() = preferenceStore.getInt("webtoon_page_threshold", 3)
+
+    internal fun detectedTallPages(source: Long, mangaId: Long) =
+        preferenceStore.getInt(
+            Preference.appStateKey("tall_pages_${source}_$mangaId"),
+            0,
+        )
 
     fun defaultReadingMode() =
         this.preferenceStore.getInt(

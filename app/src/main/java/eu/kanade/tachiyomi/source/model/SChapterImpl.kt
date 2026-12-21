@@ -1,6 +1,11 @@
 package eu.kanade.tachiyomi.source.model
 
+import kotlinx.serialization.json.JsonObject
+
 class SChapterImpl : SChapter {
+    override var thumbnail: SChapter.Thumbnail? = null
+    override var hasMusic = false
+    override var memo = JsonObject(emptyMap())
 
     override lateinit var url: String
 

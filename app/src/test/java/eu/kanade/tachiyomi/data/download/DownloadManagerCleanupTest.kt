@@ -43,7 +43,8 @@ class DownloadManagerCleanupTest {
 
     @get:Rule val folder = TemporaryFolder()
 
-    private val manga = Manga.create("/title/1", "Manga").apply { id = 1L }
+    private val manga =
+        Manga.create("/title/1", "Manga", SourceManager.getId("en")).apply { id = 1L }
     private val source = mockk<MangaDex> { every { this@mockk.toString() } returns "MangaDex" }
     private val queueState = MutableStateFlow<List<Download>>(emptyList())
 

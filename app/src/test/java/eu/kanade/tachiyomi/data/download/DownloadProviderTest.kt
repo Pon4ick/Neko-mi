@@ -34,7 +34,20 @@ class DownloadProviderTest {
     private lateinit var provider: DownloadProvider
     private lateinit var mangaDir: File
 
-    private val manga = Manga.create("/manga/1", "Sample Manga").apply { id = 1L }
+    private val manga =
+        Manga.create("/manga/1", "Sample Manga", SourceManager.getId("en")).apply { id = 1L }
+
+    @Test
+    fun `extension folders survive title edits and isolate sources and URLs`() {
+        fun folder(id: Long, path: String, title: String) =
+            provider.getMangaDirName(Manga.create(path, title, id))
+        val first = folder(12, manga.url, manga.title)
+        assertEquals(first, folder(12, manga.url, "Renamed"))
+        check(first != folder(13, manga.url, manga.title))
+        check(first != folder(12, "/manga/2", manga.title))
+        check(first != provider.getMangaDirName(manga))
+    }
+
     private val chapter =
         Chapter.create().apply {
             name = "Ch.3 - Sisters"

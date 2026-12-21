@@ -23,5 +23,6 @@ object BackupConst {
     internal const val BACKUP_TRACK_MASK = 0x8
     internal const val BACKUP_READ_MANGA = 0x20
     internal const val BACKUP_READ_MANGA_MASK = 0x20
+    internal const val NEKO_ONLY = 0x40
     internal const val BACKUP_ALL = 0x1F
 }

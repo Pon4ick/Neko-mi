@@ -22,7 +22,7 @@ enum class MdSort(val displayName: String, val key: String, val state: MangaCons
         MdConstants.Sort.createdAt,
         MangaConstants.SortState.Descending,
     ),
-    OldestAdded("Oldest added", MdConstants.Sort.createdAt, MangaConstants.SortState.Descending),
+    OldestAdded("Oldest added", MdConstants.Sort.createdAt, MangaConstants.SortState.Ascending),
     YearAscending("Year asc", MdConstants.Sort.year, MangaConstants.SortState.Ascending),
     YearDescending("Year desc", MdConstants.Sort.year, MangaConstants.SortState.Descending),
     // updatedAt("Information updated", MdConstants.Sort.updatedAt),

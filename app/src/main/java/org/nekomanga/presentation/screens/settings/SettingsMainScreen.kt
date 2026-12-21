@@ -17,10 +17,13 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Troubleshoot
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -36,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.tachiyomi.ui.setting.SettingsScreenType
 import org.nekomanga.BuildConfig
@@ -47,6 +51,7 @@ import org.nekomanga.presentation.components.listcard.ListCardType
 import org.nekomanga.presentation.components.scaffold.ChildScreenScaffold
 import org.nekomanga.presentation.screens.EmptyScreen
 import org.nekomanga.presentation.screens.Screens
+import org.nekomanga.presentation.screens.Screens.Settings.MiSection
 import org.nekomanga.presentation.screens.settings.screens.AdvancedSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.AppearanceSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.DataStorageSettingsScreen
@@ -55,10 +60,12 @@ import org.nekomanga.presentation.screens.settings.screens.GeneralSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.LibrarySettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.MangaDexSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.MergeSettingsScreen
+import org.nekomanga.presentation.screens.settings.screens.NekoMiSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.ReaderSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.SearchableSettings
 import org.nekomanga.presentation.screens.settings.screens.SecuritySettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.TrackingSettingsScreen
+import org.nekomanga.presentation.screens.settings.screens.titleRes
 import org.nekomanga.presentation.screens.settings.widgets.SearchTerm
 import org.nekomanga.presentation.screens.settings.widgets.TextPreferenceWidget
 import org.nekomanga.presentation.theme.Size
@@ -66,10 +73,11 @@ import org.nekomanga.presentation.theme.Size
 @Composable
 fun SettingsMainScreen(
     onNavigateClick: (NavKey) -> Unit,
-    onNavigationIconClick: () -> Unit,
+    onNavigationIconClick: (() -> Unit)?,
     incognitoMode: Boolean,
     developerMode: Boolean = false,
     selectedScreen: NavKey? = null,
+    nekoMi: Boolean = false,
 ) {
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
@@ -88,12 +96,18 @@ fun SettingsMainScreen(
         },
     ) { contentPadding ->
         if (searchText.isNotEmpty()) {
-            SearchResult(contentPadding = contentPadding, searchKey = searchText) { result ->
+            SearchResult(
+                contentPadding = contentPadding,
+                searchKey = searchText,
+                nekoMi = nekoMi,
+            ) { result ->
                 SearchableSettings.highlightKey = result.highlightKey
                 val route =
                     when (result.settingScreenType) {
                         SettingsScreenType.Advanced -> Screens.Settings.Advanced
                         SettingsScreenType.Appearance -> Screens.Settings.Appearance
+                        SettingsScreenType.NekoMi ->
+                            Screens.Settings.NekoMiPage(requireNotNull(result.section))
                         SettingsScreenType.DataAndStorage -> Screens.Settings.DataStorage
                         SettingsScreenType.Downloads -> Screens.Settings.Downloads
                         SettingsScreenType.General -> Screens.Settings.General
@@ -111,6 +125,7 @@ fun SettingsMainScreen(
                 contentPadding = contentPadding,
                 onNavigateClick = onNavigateClick,
                 developerMode = developerMode,
+                nekoMi = nekoMi,
                 selectedScreen = selectedScreen,
             )
         }
@@ -122,11 +137,34 @@ private fun mainContent(
     contentPadding: PaddingValues,
     onNavigateClick: (NavKey) -> Unit,
     developerMode: Boolean,
+    nekoMi: Boolean,
     selectedScreen: NavKey?,
 ) {
     val menuItems =
-        remember(selectedScreen, developerMode) {
+        remember(selectedScreen, developerMode, nekoMi, onNavigateClick) {
             buildList {
+                if (nekoMi) {
+                    MiSection.entries.forEach { section ->
+                        val page = Screens.Settings.NekoMiPage(section)
+                        add(
+                            SettingsMenuItem(
+                                labelText = UiText.StringResource(section.titleRes),
+                                icon =
+                                    when (section) {
+                                        MiSection.Appearance -> Icons.Outlined.Palette
+                                        MiSection.Performance -> Icons.Outlined.Speed
+                                        MiSection.Extensions -> Icons.Outlined.Extension
+                                        MiSection.Diagnostics -> Icons.Outlined.Troubleshoot
+                                        MiSection.Reader ->
+                                            Icons.AutoMirrored.Default.ChromeReaderMode
+                                    },
+                                isSelected = selectedScreen == page,
+                                onClick = { onNavigateClick(page) },
+                            ),
+                        )
+                    }
+                    return@buildList
+                }
                 add(
                     SettingsMenuItem(
                         labelText = UiText.StringResource(R.string.general),
@@ -243,6 +281,24 @@ private fun mainContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Size.tiny),
     ) {
+        if (!nekoMi) {
+            item(key = "neko_mi") {
+                ExpressiveListCard(
+                    listCardType = ListCardType.Single,
+                    modifier =
+                        Modifier.padding(horizontal = Size.medium).padding(bottom = Size.medium),
+                ) {
+                    IconItem(
+                        labelText = UiText.StringResource(R.string.app_name),
+                        icon = ImageVector.vectorResource(R.drawable.ic_neko_yokai),
+                        isSelected =
+                            selectedScreen == Screens.Settings.NekoMi ||
+                                selectedScreen is Screens.Settings.NekoMiPage,
+                        onClick = { onNavigateClick(Screens.Settings.NekoMi) },
+                    )
+                }
+            }
+        }
         itemsIndexed(
             items = menuItems,
             key = { _, item -> item.labelText.hashCode() },
@@ -280,12 +336,13 @@ private data class SettingsMenuItem(
 private fun SearchResult(
     contentPadding: PaddingValues,
     searchKey: String,
+    nekoMi: Boolean,
     modifier: Modifier = Modifier,
     onItemClick: (SearchResultItem) -> Unit,
 ) {
     if (searchKey.isEmpty()) return
 
-    val searchTerms = searchTerms()
+    val searchTerms = if (nekoMi) nekoMiSearchTerms() else searchTerms()
 
     val result by
         produceState<List<SearchResultItem>?>(initialValue = null, searchKey) {
@@ -308,6 +365,7 @@ private fun SearchResult(
                                     settingScreenType = settingsData.settingScreenType,
                                     searchTerm = searchTerm,
                                     highlightKey = searchKey,
+                                    section = settingsData.section,
                                 )
                             }
                     }
@@ -360,6 +418,7 @@ private fun searchTerms() =
             settingsStringTitle = stringResource(R.string.appearance),
             contents = AppearanceSettingsScreen.getSearchTerms(),
         ),
+        *nekoMiSearchTerms().toTypedArray(),
         SettingsData(
             settingScreenType = SettingsScreenType.Library,
             settingsStringTitle = stringResource(R.string.library),
@@ -407,10 +466,22 @@ private fun searchTerms() =
         ),
     )
 
+@Composable
+private fun nekoMiSearchTerms() =
+    MiSection.entries.map { section ->
+        SettingsData(
+            section = section,
+            settingScreenType = SettingsScreenType.NekoMi,
+            settingsStringTitle = stringResource(R.string.app_name),
+            contents = NekoMiSettingsScreen.getSearchTerms(section),
+        )
+    }
+
 private data class SettingsData(
     val settingScreenType: SettingsScreenType,
     val settingsStringTitle: String,
     val contents: List<SearchTerm>,
+    val section: MiSection? = null,
 )
 
 private data class SearchResultItem(
@@ -418,6 +489,7 @@ private data class SearchResultItem(
     val settingScreenType: SettingsScreenType,
     val searchTerm: SearchTerm,
     val highlightKey: String,
+    val section: MiSection?,
 ) {
     fun footer(): String {
         return listOf(settingsStringTitle, searchTerm.group).mapNotNull { it }.joinToString(" → ")

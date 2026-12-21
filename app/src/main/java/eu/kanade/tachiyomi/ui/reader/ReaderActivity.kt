@@ -157,8 +157,10 @@ import org.nekomanga.domain.manga.hideChapterTitle
 import org.nekomanga.domain.manga.isLongStrip
 import org.nekomanga.domain.manga.orientationType
 import org.nekomanga.domain.manga.readingModeType
+import org.nekomanga.domain.manga.toManga
 import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.components.icons.BookOpenSplit
 import org.nekomanga.presentation.components.icons.BookOpenVariant
 import org.nekomanga.presentation.components.icons.SinglePage
@@ -2129,24 +2131,28 @@ class ReaderActivity : BaseMainActivity() {
                 getString(R.string.page_, page.number)
             }
 
-        val text =
-            "${manga.title}: ${
+        lifecycleScope.launch {
+            val link = withContext(Dispatchers.IO) { SourceLinks.share(manga.toManga()) }
+            val text =
+                "${manga.title}: ${
             getString(
                 R.string.chapter_,
                 decimalFormat.format(chapter.chapter_number),
             )
-        }, $pageNumber, <${MdConstants.baseUrl + manga.url}>"
+        }, $pageNumber" +
+                    (link?.let { ", <$it>" } ?: "")
 
-        val stream = file.uri.getUriWithAuthority(this)
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_STREAM, stream)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                clipData = ClipData.newRawUri(null, stream)
-                type = "image/*"
-            }
-        startActivity(Intent.createChooser(intent, getString(R.string.share)))
+            val stream = file.uri.getUriWithAuthority(this@ReaderActivity)
+            val intent =
+                Intent(Intent.ACTION_SEND).apply {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    putExtra(Intent.EXTRA_STREAM, stream)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    clipData = ClipData.newRawUri(null, stream)
+                    type = "image/*"
+                }
+            startActivity(Intent.createChooser(intent, getString(R.string.share)))
+        }
     }
 
     override fun onProvideAssistContent(outContent: AssistContent) {

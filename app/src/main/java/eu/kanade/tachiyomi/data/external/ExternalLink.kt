@@ -154,6 +154,13 @@ data class Kitsu(override val id: String) : ExternalLink() {
     override fun getUrl() = "https://kitsu.app/manga/$id"
 }
 
+data class SourceLink(override val id: String, override val name: String) : ExternalLink() {
+    override val showLogo = false
+    override val logoColor = 0L
+
+    override fun getUrl() = id
+}
+
 sealed class ExternalLink {
     abstract val id: String
     abstract val name: String

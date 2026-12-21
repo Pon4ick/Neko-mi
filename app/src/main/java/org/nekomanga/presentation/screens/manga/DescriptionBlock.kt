@@ -233,8 +233,8 @@ private fun AltTitlesAndGenres(
     themeColorState: ThemeColorState,
     altTitleClick: (String) -> Unit,
     resetClick: () -> Unit,
-    genreSearch: (String) -> Unit,
-    genreLibrarySearch: (String) -> Unit,
+    genreSearch: ((String) -> Unit)?,
+    genreLibrarySearch: ((String) -> Unit)?,
 ) {
     val tagColor =
         MaterialTheme.colorScheme.surfaceColorAtElevationCustomColor(
@@ -373,8 +373,8 @@ private fun Genres(
     genres: List<String>,
     tagColor: Color,
     themeColorState: ThemeColorState,
-    genreSearch: (String) -> Unit,
-    genreLibrarySearch: (String) -> Unit,
+    genreSearch: ((String) -> Unit)?,
+    genreLibrarySearch: ((String) -> Unit)?,
 ) {
     if (genres.isEmpty()) return
 
@@ -397,7 +397,9 @@ private fun Genres(
                 Chip(
                     label = genre,
                     containerColor = tagColor,
-                    modifier = Modifier.clickable { selectedGenre = genre },
+                    modifier =
+                        if (genreSearch == null && genreLibrarySearch == null) Modifier
+                        else Modifier.clickable { selectedGenre = genre },
                 )
             }
         }
@@ -408,17 +410,23 @@ private fun Genres(
                 onDismiss = { selectedGenre = null },
                 themeColorState = themeColorState,
                 dropDownItems =
-                    listOf(
-                        SimpleDropDownItem.Action(text = UiText.StringResource(R.string.search)) {
-                            genreSearch(genre)
-                            selectedGenre = null
-                        },
-                        SimpleDropDownItem.Action(
-                            text = UiText.StringResource(R.string.search_library),
-                        ) {
-                            genreLibrarySearch(genre)
-                            selectedGenre = null
-                        },
+                    listOfNotNull(
+                        if (genreSearch == null) null
+                        else
+                            SimpleDropDownItem.Action(
+                                text = UiText.StringResource(R.string.search),
+                            ) {
+                                genreSearch(genre)
+                                selectedGenre = null
+                            },
+                        if (genreLibrarySearch == null) null
+                        else
+                            SimpleDropDownItem.Action(
+                                text = UiText.StringResource(R.string.search_library),
+                            ) {
+                                genreLibrarySearch(genre)
+                                selectedGenre = null
+                            },
                     ),
             )
         }

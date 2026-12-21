@@ -110,6 +110,7 @@ class ReaderViewModelChapterSwapTest {
 
         val readerPreferences: ReaderPreferences = mockk(relaxed = true)
         every { readerPreferences.defaultReadingMode() } returns preference(0)
+        every { readerPreferences.detectWebtoonPages() } returns preference(false)
         // Skips saving progress and history, which this test is not about
         val securityPreferences: SecurityPreferences = mockk(relaxed = true)
         every { securityPreferences.incognitoMode() } returns preference(true)

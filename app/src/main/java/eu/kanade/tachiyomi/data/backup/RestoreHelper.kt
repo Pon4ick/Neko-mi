@@ -33,6 +33,7 @@ import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.SourceResolver
 import uy.kohesive.injekt.injectLazy
 
 class RestoreHelper(val context: Context) {
@@ -441,7 +442,9 @@ class RestoreHelper(val context: Context) {
                     chapter.bookmark = dbChapter.bookmark
                 }
             } else {
-                chapter.mangadex_chapter_id = MdUtil.getChapterUUID(chapter.url)
+                chapter.mangadex_chapter_id =
+                    if (SourceResolver.supportsDexAccount(manga)) MdUtil.getChapterUUID(chapter.url)
+                    else ""
             }
             chapter.manga_id = manga.id
         }

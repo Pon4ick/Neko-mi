@@ -32,6 +32,8 @@ import org.nekomanga.data.database.entity.TrackEntity
 import org.nekomanga.data.database.entity.UploaderEntity
 import org.nekomanga.data.database.utils.FollowStatusConverter
 import org.nekomanga.data.database.utils.MergeTypeConverter
+import org.nekomanga.mi.storage.SourceBinding
+import org.nekomanga.mi.storage.SourceBindingDao
 
 @Database(
     entities =
@@ -49,12 +51,15 @@ import org.nekomanga.data.database.utils.MergeTypeConverter
             MangaSimilarEntity::class,
             UploaderEntity::class,
             MergeMangaEntity::class,
+            SourceBinding::class,
         ],
-    version = 46, // Set higher than StorIO version 45
+    version = 47,
     exportSchema = true,
 )
 @TypeConverters(MergeTypeConverter::class, FollowStatusConverter::class)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun sourceBindings(): SourceBindingDao
+
     abstract fun artworkDao(): ArtworkDao
 
     abstract fun browseFilterDao(): BrowseFilterDao

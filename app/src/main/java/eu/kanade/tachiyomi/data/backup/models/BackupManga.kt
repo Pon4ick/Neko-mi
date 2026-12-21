@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.track.TrackStatuses
 import eu.kanade.tachiyomi.source.SourceManager
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
+import org.nekomanga.mi.sources.SourceResolver
 
 @Serializable
 data class BackupManga(
@@ -54,10 +55,11 @@ data class BackupManga(
     fun getMangaImpl(): MangaImpl {
         return MangaImpl().apply {
             url =
-                this@BackupManga.url.replace(
-                    "/manga/",
-                    "/title/",
-                ) // tachiyomi extension uses /manga/
+                this@BackupManga.let { row ->
+                    if (SourceResolver.isMangaDex(row.source, row.url))
+                        row.url.replace("/manga/", "/title/")
+                    else row.url
+                }
             title = this@BackupManga.title
             artist = this@BackupManga.artist
             author = this@BackupManga.author
@@ -93,7 +95,10 @@ data class BackupManga(
     companion object {
         fun copyFrom(manga: Manga): BackupManga {
             return BackupManga(
-                url = manga.url.replace("/title/", "/manga/"), // tachiyomi extension uses /manga/
+                url =
+                    if (SourceResolver.supportsDexAccount(manga))
+                        manga.url.replace("/title/", "/manga/")
+                    else manga.url,
                 title = manga.title,
                 artist = manga.artist,
                 author = manga.author,

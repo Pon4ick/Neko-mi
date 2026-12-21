@@ -23,7 +23,10 @@ fun OkHttpClient.Builder.rateLimit(
     permits: Int,
     period: Int = 1,
     unit: TimeUnit = TimeUnit.SECONDS,
-) = addInterceptor(RateLimitInterceptor(permits.toLong(), period.toLong(), unit))
+) = rateLimit(permits, period.toLong(), unit)
+
+fun OkHttpClient.Builder.rateLimit(permits: Int, period: Long, unit: TimeUnit) =
+    addInterceptor(RateLimitInterceptor(permits.toLong(), period, unit))
 
 private class RateLimitInterceptor(
     permits: Long,

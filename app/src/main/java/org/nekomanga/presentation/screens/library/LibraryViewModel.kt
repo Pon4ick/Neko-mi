@@ -9,7 +9,6 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
-import eu.kanade.tachiyomi.data.database.models.uuid
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -65,6 +64,8 @@ import org.nekomanga.domain.manga.DisplayManga
 import org.nekomanga.domain.manga.LibraryMangaItem
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.ChapterVisibility
+import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.screens.library.filter.FilterBookmarked
 import org.nekomanga.presentation.screens.library.filter.FilterCompleted
 import org.nekomanga.presentation.screens.library.filter.FilterDownloaded
@@ -1184,11 +1185,12 @@ constructor(private val updateLibraryUseCase: UpdateLibraryUseCase = Injekt.get(
                 val mangaId = selectedItem.displayManga.mangaId
                 val dbManga = mangasMap[mangaId] ?: return@mapAsync
                 val chapterItems =
-                    chaptersMap[mangaId]?.mapNotNull { it.toSimpleChapter()?.toChapterItem() }
-                        ?: emptyList()
+                    chaptersMap[mangaId]
+                        ?.filter { ChapterVisibility.visible(dbManga, it) }
+                        ?.mapNotNull { it.toSimpleChapter()?.toChapterItem() } ?: emptyList()
 
                 chapterUseCases.markChapters(markAction, chapterItems)
-                chapterUseCases.markChaptersRemote(markAction, dbManga.uuid(), chapterItems)
+                chapterUseCases.markChaptersRemote.forManga(markAction, dbManga, chapterItems)
             }
         }
     }
@@ -1214,9 +1216,11 @@ constructor(private val updateLibraryUseCase: UpdateLibraryUseCase = Injekt.get(
             displayMangaList.mapAsync { displayManga ->
                 val dbManga = mangasMap[displayManga.mangaId] ?: return@mapAsync
                 val rawChapters =
-                    chaptersMap[displayManga.mangaId]?.mapNotNull {
-                        it.toSimpleChapter()?.toChapterItem()
-                    } ?: emptyList()
+                    chaptersMap[displayManga.mangaId]
+                        ?.filter { ChapterVisibility.visible(dbManga, it) }
+                        ?.mapNotNull {
+                            it.toSimpleChapter()?.toChapterItem()
+                        } ?: emptyList()
                 val chapterItems =
                     chapterItemFilter
                         .filterChaptersByScanlatorsAndLanguage(
@@ -1288,7 +1292,10 @@ constructor(private val updateLibraryUseCase: UpdateLibraryUseCase = Injekt.get(
             // to avoid allocating an intermediate list of available chapters,
             // reducing GC overhead when the user quickly jumps to reading.
             val availableChapters = chapters.mapNotNull { chapter ->
-                if (chapter.isAvailable(downloadManager, manga)) {
+                if (
+                    ChapterVisibility.visible(manga, chapter) &&
+                        chapter.isAvailable(downloadManager, manga)
+                ) {
                     chapter.toSimpleChapter()?.toChapterItem()
                 } else {
                     null
@@ -1302,15 +1309,26 @@ constructor(private val updateLibraryUseCase: UpdateLibraryUseCase = Injekt.get(
     }
 
     fun shareSelectedManga() {
-        val urls =
-            libraryScreenState.value.selectedItems
-                .map { it.url.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString("\n")
-        if (urls.isEmpty()) return
-        clearSelectedManga()
-        _events.trySend(LibraryScreenEvent.ShareManga(urls))
+        val selected = libraryScreenState.value.selectedItems
+        fun share(values: List<String>) {
+            val urls =
+                values.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+            if (urls.isEmpty()) return
+            if (libraryScreenState.value.selectedItems == selected) clearSelectedManga()
+            _events.trySend(LibraryScreenEvent.ShareManga(urls))
+        }
+        val ids = selected.filter { it.extensionId != null }.map { it.displayManga.mangaId }
+        if (ids.isEmpty()) return share(selected.map { it.url })
+        viewModelScope.launchIO {
+            val rows = mangaRepository.getMangaByIds(ids).associateBy { it.id }
+            share(
+                selected.mapNotNull { item ->
+                    if (item.extensionId == null) return@mapNotNull item.url
+                    val manga = rows[item.displayManga.mangaId] ?: return@mapNotNull null
+                    SourceLinks.share(manga) ?: manga.title
+                },
+            )
+        }
     }
 
     fun clearSelectedManga() {

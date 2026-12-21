@@ -215,10 +215,10 @@ class FeedRepositoryImplTest {
                 last_read = 5000L
                 time_read = 1000L
             }
-        coEvery { historyRepository.getHistoryByChapterUrl("/ch/101") } returns history
+        coEvery { historyRepository.getHistoryByChapterId(101L) } returns history
         coEvery { historyRepository.upsertHistory(any()) } returns Unit
 
-        repository.deleteHistoryForChapter("/ch/101")
+        repository.deleteHistoryForChapter(101L)
 
         history.last_read shouldBe 0L
         history.time_read shouldBe 0L
@@ -227,9 +227,9 @@ class FeedRepositoryImplTest {
 
     @Test
     fun `deleteHistoryForChapter does nothing when history not found`() = runTest {
-        coEvery { historyRepository.getHistoryByChapterUrl("/ch/unknown") } returns null
+        coEvery { historyRepository.getHistoryByChapterId(999L) } returns null
 
-        repository.deleteHistoryForChapter("/ch/unknown")
+        repository.deleteHistoryForChapter(999L)
 
         coVerify(exactly = 0) { historyRepository.upsertHistory(any()) }
     }

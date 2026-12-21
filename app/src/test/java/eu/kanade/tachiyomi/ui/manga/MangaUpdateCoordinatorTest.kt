@@ -65,7 +65,7 @@ class MangaUpdateCoordinatorTest {
     @Test
     fun `given the Komga fetch fails when the manga updates then the error's merge type is Komga`() =
         runTest {
-            coEvery { mangaDex.fetchChapterList(any()) } coAnswers { awaitCancellation() }
+            coEvery { mangaDex.fetchDexChapterList(any()) } coAnswers { awaitCancellation() }
             coEvery { komga.fetchChapters(KOMGA_URL) } returns Err(ResultError.Generic("timeout"))
 
             val error = firstError()
@@ -77,7 +77,8 @@ class MangaUpdateCoordinatorTest {
     @Test
     fun `given the MangaDex chapter fetch fails when the manga updates then the error has no merge type`() =
         runTest {
-            coEvery { mangaDex.fetchChapterList(any()) } returns Err(ResultError.Generic("timeout"))
+            coEvery { mangaDex.fetchDexChapterList(any()) } returns
+                Err(ResultError.Generic("timeout"))
             coEvery { komga.fetchChapters(KOMGA_URL) } coAnswers { awaitCancellation() }
 
             val error = firstError()
@@ -89,7 +90,9 @@ class MangaUpdateCoordinatorTest {
     /** The first result of an update. The other requests never finish, so it is the error. */
     private suspend fun firstError(): MangaResult.Error {
         val manga =
-            Manga.create("/title/$MANGA_UUID", "Title").apply { id = MANGA_ID }.toMangaItem()
+            Manga.create("/title/$MANGA_UUID", "Title", SourceManager.getId("en"))
+                .apply { id = MANGA_ID }
+                .toMangaItem()
         return MangaUpdateCoordinator().update(manga, isMerging = false).first()
             as MangaResult.Error
     }

@@ -46,6 +46,7 @@ class CloudflareInterceptor(
         try {
             response.close()
             cookieManager.remove(request.url, COOKIE_NAMES, 0)
+            if (!cookieManager.available) throw java.io.IOException()
             val oldCookie = cookieManager.get(request.url).firstOrNull { it.name == "cf_clearance" }
             resolveWithWebView(request, oldCookie)
 
@@ -77,7 +78,7 @@ class CloudflareInterceptor(
         val headers = parseHeaders(originalRequest.headers)
 
         executor.execute {
-            val wv = createWebView(originalRequest).also { webview = it }
+            val wv = createWebView(originalRequest, cookieManager.configure).also { webview = it }
 
             wv.addJavascriptInterface(
                 object {

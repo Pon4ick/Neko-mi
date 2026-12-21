@@ -20,7 +20,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-if (gradle.startParameter.taskRequests.toString().contains("Standard")) {
+// Task abbreviations and Android Studio builds must use the same local Firebase config.
+if (file("google-services.json").isFile) {
     apply(mapOf("plugin" to "com.google.gms.google-services"))
     apply(mapOf("plugin" to "com.google.firebase.crashlytics"))
 }
@@ -45,9 +46,9 @@ android {
     defaultConfig {
         minSdk = AndroidConfig.minSdkVersion
         targetSdk = AndroidConfig.targetSdkVersion
-        applicationId = "org.nekomanga.neko"
-        versionCode = 3808
-        versionName = "3.8.8"
+        applicationId = "org.nekomanga.nekomi"
+        versionCode = 380801
+        versionName = "3.8.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
 
@@ -134,7 +135,7 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
     }
 }
 
-base { archivesName.set("Neko") }
+base { archivesName.set("Neko-mi") }
 
 composeCompiler {
     val enableMetrics =
@@ -168,6 +169,8 @@ dependencies {
     implementation(kotlinx.serialization.json)
     implementation(kotlinx.serialization.okio)
     implementation(libs.bundles.ok)
+    implementation(libs.okhttp.brotli)
+    implementation(libs.okhttp.zstd)
     implementation(libs.tachi.unifile)
 
     implementation(libs.bundles.tachiyomi)
@@ -187,6 +190,7 @@ dependencies {
 
     // HTML parser
     implementation(libs.jsoup)
+    implementation(libs.rxjava)
 
     // Database
     implementation(libs.sqlite)
@@ -230,6 +234,8 @@ dependencies {
 
     implementation(libs.bundles.results)
 
+    androidTestImplementation(androidx.test.runner)
+    androidTestImplementation(androidx.test.ext.junit)
     testImplementation(libs.junit)
     testImplementation(libs.kotest.assertions)
     testImplementation(libs.mockk) { exclude(group = "junit", module = "junit") }

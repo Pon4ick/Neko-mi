@@ -70,7 +70,7 @@ fun InformationBlock(
     modifier: Modifier = Modifier,
     titleLongClick: (String) -> Unit = {},
     creatorCopyClick: (String) -> Unit = {},
-    creatorSearchClick: (String) -> Unit = {},
+    creatorSearchClick: ((String) -> Unit)? = null,
 ) {
 
     val context = LocalContext.current
@@ -138,25 +138,29 @@ fun InformationBlock(
             Gap(Size.tiny)
             NoRippleText(
                 text = creatorText,
-                onClick = { creatorExpanded = !creatorExpanded },
+                onClick = {
+                    if (creatorSearchClick == null) creatorCopyClick(creatorText)
+                    else creatorExpanded = !creatorExpanded
+                },
                 maxLines = if (isExpanded) 5 else 2,
                 style = MaterialTheme.typography.bodyLarge,
                 color = mediumAlpha,
             )
-            CreatorDropdown(
-                expanded = creatorExpanded,
-                onDismiss = { creatorExpanded = false },
-                themeColorState = themeColorState,
-                creatorText = creatorText,
-                onCopy = { creator ->
-                    creatorExpanded = false
-                    creatorCopyClick(creator)
-                },
-                onSearch = { creator ->
-                    creatorExpanded = false
-                    creatorSearchClick(creator)
-                },
-            )
+            if (creatorSearchClick != null)
+                CreatorDropdown(
+                    expanded = creatorExpanded,
+                    onDismiss = { creatorExpanded = false },
+                    themeColorState = themeColorState,
+                    creatorText = creatorText,
+                    onCopy = { creator ->
+                        creatorExpanded = false
+                        creatorCopyClick(creator)
+                    },
+                    onSearch = { creator ->
+                        creatorExpanded = false
+                        creatorSearchClick(creator)
+                    },
+                )
         }
 
         if (statusText.isNotEmpty()) {

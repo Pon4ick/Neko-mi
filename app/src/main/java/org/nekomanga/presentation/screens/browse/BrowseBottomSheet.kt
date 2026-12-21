@@ -58,6 +58,9 @@ fun BrowseBottomSheet(
         is BrowseBottomSheetScreen.FilterSheet ->
             FilterBrowseSheet(
                 filters = browseScreenState.filters,
+                sources = browseScreenState.sourceNames,
+                selection = browseScreenState.selection,
+                selectSources = filterActions.selectSources,
                 savedFilters = browseScreenState.savedFilters,
                 defaultContentRatings = browseScreenState.defaultContentRatings,
                 filterClick = {

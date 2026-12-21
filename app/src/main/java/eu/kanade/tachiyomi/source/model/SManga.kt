@@ -4,10 +4,49 @@ import eu.kanade.tachiyomi.data.database.models.MangaImpl
 import eu.kanade.tachiyomi.source.online.utils.FollowStatus
 import eu.kanade.tachiyomi.source.online.utils.MdUtil
 import java.io.Serializable
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.constants.Constants.ALT_TITLES_SEPARATOR
 import tachiyomi.source.model.MangaInfo
 
 interface SManga : Serializable {
+    enum class Tracker {
+        AniList,
+        Bangumi,
+        Comick,
+        Hikka,
+        Kitsu,
+        MangaBaka,
+        MangaUpdates,
+        MyAnimeList,
+        Shikimori,
+        AnimePlanet,
+        NovelUpdates,
+    }
+
+    enum class ContentRating {
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
+    }
+
+    enum class ReadingMode {
+        RightToLeft,
+        LeftToRight,
+        LongStrip,
+    }
+
+    var banner: String?
+    var contentRating: ContentRating?
+    var readingMode: ReadingMode?
+    var trackers: Map<Tracker, String>
+    var update_strategy: UpdateStrategy
+    var memo: JsonObject
+    var genres: List<String>
+        get() = genre?.split(", ").orEmpty()
+        set(value) {
+            genre = value.joinToString(", ")
+        }
 
     var url: String
 

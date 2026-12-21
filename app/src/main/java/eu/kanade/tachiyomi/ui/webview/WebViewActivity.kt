@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import org.nekomanga.R
 import org.nekomanga.core.security.SecurityPreferences
+import org.nekomanga.mi.sources.SourceProfiles
 import org.nekomanga.presentation.screens.WebViewScreen
 import org.nekomanga.presentation.theme.NekoTheme
 import tachiyomi.core.util.system.WebViewUtil
@@ -54,8 +56,21 @@ open class WebViewActivity : AppCompatActivity() {
 
         val url = extras.getString(URL_KEY) ?: return
 
-        val source = sourceManager.get(extras.getLong(SOURCE_KEY)) as? HttpSource ?: return
-        val headers = source.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
+        val profile = extras.getString(PROFILE_KEY)
+        if (profile != null && !SourceProfiles.supported()) {
+            toast(R.string.mi_profile_required, Toast.LENGTH_LONG)
+            finish()
+            return
+        }
+        val headers =
+            if (extras.getBoolean(EXTENSION_KEY)) {
+                // Let WebView manage cookies by origin. Never forward extension credentials on
+                // redirects.
+                emptyMap()
+            } else {
+                val source = sourceManager.get(extras.getLong(SOURCE_KEY)) as? HttpSource ?: return
+                source.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
+            }
 
         setContent {
             NekoTheme {
@@ -63,6 +78,7 @@ open class WebViewActivity : AppCompatActivity() {
                     title = title.toString(),
                     url = url,
                     headers = headers,
+                    profile = profile,
                     onBackPressed = { finish() },
                 )
             }
@@ -70,6 +86,15 @@ open class WebViewActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val EXTENSION_KEY = "extension_webview"
+
+        private const val PROFILE_KEY = "source_profile"
+
+        fun extensionIntent(context: Context, url: String, source: Source): Intent =
+            newIntent(context, url, source.name)
+                .putExtra(EXTENSION_KEY, true)
+                .putExtra(PROFILE_KEY, SourceProfiles.name(source))
+
         const val SOURCE_KEY = "source_key"
         const val URL_KEY = "url_key"
         const val TITLE_KEY = "title_key"

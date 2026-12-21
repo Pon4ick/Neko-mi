@@ -45,7 +45,8 @@ class DownloaderRemovedDownloadTest {
 
     private lateinit var downloader: Downloader
 
-    private val manga = Manga.create("/title/1", "Manga").apply { id = 1L }
+    private val manga =
+        Manga.create("/title/1", "Manga", SourceManager.getId("en")).apply { id = 1L }
 
     private val blockingWorkStarted = CountDownLatch(1)
     private val blockingWorkFailed = CountDownLatch(1)

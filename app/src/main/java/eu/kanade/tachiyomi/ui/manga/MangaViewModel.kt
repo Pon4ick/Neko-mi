@@ -23,9 +23,11 @@ import eu.kanade.tachiyomi.data.database.models.SourceMergeManga
 import eu.kanade.tachiyomi.data.database.models.uuid
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.external.SourceLink
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.MangaDexLoginHelper
 import eu.kanade.tachiyomi.source.online.handlers.StatusHandler
 import eu.kanade.tachiyomi.source.online.models.dto.AggregateVolume
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -99,6 +102,11 @@ import org.nekomanga.data.database.repository.MangaAggregateRepository
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
+import org.nekomanga.data.extensions.ChapterAccess
+import org.nekomanga.data.extensions.ExtensionTitles
+import org.nekomanga.data.extensions.SourceSessions
+import org.nekomanga.data.extensions.isDex
+import org.nekomanga.data.extensions.sourceErrorRes
 import org.nekomanga.domain.category.CategoryItem
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
@@ -123,6 +131,8 @@ import org.nekomanga.domain.track.TrackServiceItem
 import org.nekomanga.domain.track.toTrackItem
 import org.nekomanga.domain.track.toTrackServiceItem
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.SourceLinks
+import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.sheets.ArtworkSheetUiModelMapper
 import org.nekomanga.presentation.components.sheets.TrackingDialogUiState
@@ -217,6 +227,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         val forceGlobal: Boolean = false,
     )
 
+    private val chapterAccess = MutableStateFlow<ChapterAccess?>(null)
     private val _mangaFilterState = MutableStateFlow<MangaFilterState?>(null)
     private val _activeTrackingDialog = MutableStateFlow<TrackingDialogUiState?>(null)
     private val _selectedArtworkId = MutableStateFlow<String?>(null)
@@ -390,6 +401,10 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                         }
                 }
             }
+            .combine(chapterAccess.filterNotNull()) { chapters, access ->
+                if (!access.downloadsOnly && access.hidden.isEmpty()) chapters
+                else chapters.filter { access.allows(it.chapter.id, it.isDownloaded) }
+            }
             .distinctUntilChanged()
             .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1)
 
@@ -487,8 +502,19 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
             .launchIn(viewModelScope)
 
         viewModelScope.launchIO {
-            if (!mangaRepository.getMangaById(mangaId)!!.initialized) {
-                onRefresh()
+            val item = mangaRepository.getMangaById(mangaId)?.toMangaItem() ?: return@launchIO
+            if (isDex(item.source, item.url)) {
+                chapterAccess.value = ChapterAccess()
+                if (!item.initialized) onRefresh()
+            } else {
+                val previous = SourceSessions.read(item)
+                chapterAccess.value = previous
+                previous.login?.let { showSourceError(it.messageRes) }
+                var first = true
+                ExtensionTitles.generation(item.source).collect {
+                    if (!first || !item.initialized || SourceSessions.stale(item)) onRefresh()
+                    first = false
+                }
             }
         }
 
@@ -537,14 +563,15 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                                 mangaItem
                             }
 
-                        if (!effectiveManga.initialized) {
+                        val dex = isDex(effectiveManga.source, effectiveManga.url)
+                        if (dex && !effectiveManga.initialized) {
                             AllInfo(
-                                mangaItem = MangaItem(title = effectiveManga.title),
+                                mangaItem = effectiveManga,
                                 artwork = createCurrentArtwork(effectiveManga),
                             )
                         } else {
 
-                            if (dynamicCover && effectiveManga.favorite) {
+                            if (dex && dynamicCover && effectiveManga.favorite) {
                                 dynamicCoverUpdateJob?.cancel()
                                 dynamicCoverUpdateJob = viewModelScope.launchIO {
                                     delay(DYNAMIC_COVER_UPDATE_DELAY_MS)
@@ -605,7 +632,11 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                             val loggedInTrackerService =
                                 trackManager.services
                                     .mapNotNull {
-                                        if (it.value.isLogged()) it.value.toTrackServiceItem()
+                                        if (
+                                            (dex || it.key != TrackManager.MDLIST) &&
+                                                it.value.isLogged()
+                                        )
+                                            it.value.toTrackServiceItem()
                                         else null
                                     }
                                     .toList()
@@ -642,7 +673,18 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                                 )
 
                             AllInfo(
-                                mangaItem = effectiveManga,
+                                mangaItem =
+                                    if (dex) effectiveManga
+                                    else
+                                        effectiveManga.copy(
+                                            externalLinks =
+                                                listOfNotNull(
+                                                    sourceLink(
+                                                        effectiveManga,
+                                                        artwork.extensionSource,
+                                                    ),
+                                                ),
+                                        ),
                                 isMerged = IsMerged,
                                 dynamicCover = dynamicCover,
                                 chapterDisplay = displayFilter,
@@ -692,7 +734,11 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                                         },
                                     externalLinks = allInfo.mangaItem.externalLinks,
                                     genres = allInfo.mangaItem.genre,
-                                    initialized = allInfo.mangaItem.initialized,
+                                    sourceId = allInfo.mangaItem.source,
+                                    isDex = isDex(allInfo.mangaItem.source, allInfo.mangaItem.url),
+                                    initialized =
+                                        allInfo.mangaItem.initialized ||
+                                            !isDex(allInfo.mangaItem.source, allInfo.mangaItem.url),
                                     inLibrary = allInfo.mangaItem.favorite,
                                     isMerged = allInfo.isMerged,
                                     isPornographic =
@@ -766,7 +812,10 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                         }
                     }
 
-                    if (allInfo.mangaItem.initialized) {
+                    if (
+                        allInfo.mangaItem.initialized &&
+                            isDex(allInfo.mangaItem.source, allInfo.mangaItem.url)
+                    ) {
                         viewModelScope.launchIO {
                             mangaUseCases.updateMangaStatusAndMissingCount(
                                 allInfo.mangaItem.toManga(),
@@ -777,10 +826,22 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         }
     }
 
+    private fun showSourceError(message: Int) {
+        _mangaDetailScreenState.update {
+            it.copy(general = it.general.copy(sourceErrorRes = message))
+        }
+    }
+
     fun onRefresh(isMerging: Boolean = false, isUnmerging: Boolean = false) {
         TimberKt.d { "On Refresh called" }
         viewModelScope.launchIO {
+            val mangaItem = mangaRepository.getMangaById(mangaId)?.toMangaItem() ?: return@launchIO
+            val extension = !isDex(mangaItem.source, mangaItem.url)
             if (!isOnline()) {
+                if (extension) {
+                    showSourceError(R.string.no_network_connection)
+                    return@launchIO
+                }
                 appSnackbarManager.showSnackbar(
                     SnackbarState(
                         messageRes = R.string.no_network_connection,
@@ -791,19 +852,22 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
             }
 
             _mangaDetailScreenState.update {
-                it.copy(general = it.general.copy(isRefreshing = true))
+                it.copy(general = it.general.copy(isRefreshing = true, sourceErrorRes = null))
             }
-
-            val mangaItem = mangaRepository.getMangaById(mangaId)!!.toMangaItem()
 
             mangaUpdateCoordinator
                 .update(mangaItem = mangaItem, isMerging = isMerging)
                 .onCompletion {
+                    if (extension) chapterAccess.value = SourceSessions.read(mangaItem)
                     _mangaDetailScreenState.update {
                         it.copy(general = it.general.copy(isRefreshing = false))
                     }
                 }
                 .catch { e ->
+                    if (extension) {
+                        showSourceError(e.sourceErrorRes())
+                        return@catch
+                    }
                     e.message?.let {
                         appSnackbarManager.showSnackbar(
                             SnackbarState(
@@ -816,6 +880,10 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                 .collect { result ->
                     when (result) {
                         is MangaResult.Error -> {
+                            if (extension) {
+                                showSourceError(result.id ?: R.string.mi_source_error)
+                                return@collect
+                            }
                             appSnackbarManager.showSnackbar(
                                 result.toSnackbarState(
                                     snackbarColor =
@@ -1045,12 +1113,13 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                         }
                 }
 
-                chapterUseCases.markChaptersRemote(
-                    markAction,
-                    manga.uuid(),
-                    updatedChapterList,
-                    skipSync,
-                )
+                if (isDex(manga.source, manga.url))
+                    chapterUseCases.markChaptersRemote(
+                        markAction,
+                        manga.uuid(),
+                        updatedChapterList,
+                        skipSync,
+                    )
             }
 
             if (markAction.canUndo) {
@@ -1216,10 +1285,15 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                     }
                     .toList()
 
+            val dex =
+                mangaRepository.getMangaById(mangaId)?.let(SourceResolver::supportsDexAccount) ==
+                    true
             val loggedInServices =
                 trackManager.services
                     .mapNotNull { service ->
-                        if (service.value.isLogged()) service.value.toTrackServiceItem() else null
+                        if ((dex || service.key != TrackManager.MDLIST) && service.value.isLogged())
+                            service.value.toTrackServiceItem()
+                        else null
                     }
                     .toList()
 
@@ -1253,6 +1327,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
     private fun createInitialCurrentArtwork(): Artwork {
         val manga = runBlocking { mangaRepository.getMangaById(mangaId)!!.toMangaItem() }
         return Artwork(
+            extensionId = manga.source.takeUnless { isDex(it, manga.url) },
             cover = manga.userCover,
             dynamicCover = manga.dynamicCover,
             inLibrary = manga.favorite,
@@ -1261,9 +1336,21 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         )
     }
 
+    private fun sourceLink(manga: MangaItem, source: HttpSource?): SourceLink? {
+        return SourceLinks.extension(manga.toManga()) { source }
+            ?.let { SourceLink(it, ExtensionTitles.label(manga.source)) }
+    }
+
     private fun createCurrentArtwork(manga: MangaItem): Artwork {
+        val extensionId = manga.source.takeUnless { isDex(it, manga.url) }
         return Artwork(
-            cover = manga.userCover,
+            extensionId = extensionId,
+            extensionSource =
+                if (isDex(manga.source, manga.url)) null
+                else ExtensionTitles.resolve(manga.source) as? HttpSource,
+            cover =
+                if (extensionId == null) manga.userCover
+                else manga.userCover.ifBlank { manga.coverUrl },
             dynamicCover = manga.dynamicCover,
             inLibrary = manga.favorite,
             originalCover = manga.coverUrl,
@@ -1277,6 +1364,11 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         dbArtwork: List<ArtworkImpl>,
         useDynamicCover: Boolean,
     ): List<Artwork> {
+        if (!isDex(manga.source, manga.url)) {
+            return listOfNotNull(
+                currentArtwork.takeIf { it.cover.isNotBlank() }?.copy(active = true),
+            )
+        }
         val quality = mangaDexPreferences.coverQuality().get()
 
         return dbArtwork
@@ -1970,6 +2062,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         tracks: List<TrackItem>,
     ) {
         viewModelScope.launchIO {
+            if (!isDex(mangaItem.source, mangaItem.url)) return@launchIO
             trackUseCases.autoAddTrackers(
                 mangaItem = mangaItem,
                 loggedInTrackerService = loggedInTrackerService,
@@ -2047,13 +2140,18 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
     private fun saveCover(directory: UniFile, artwork: Artwork): Uri {
         val dbManga = runBlocking { mangaRepository.getMangaById(mangaId)!! }
         val cover =
-            when (artwork.cover.isBlank() || dbManga.thumbnail_url == artwork.cover) {
-                true ->
-                    coverCache.getCustomCoverFile(dbManga).takeIf { it.exists() }
-                        ?: coverCache.getCoverFile(dbManga.thumbnail_url, dbManga.favorite)
+            if (artwork.extensionId != null) {
+                coverCache.getCoverFile(
+                    "${artwork.extensionId}:${artwork.cover.ifBlank { artwork.originalCover }}",
+                )
+            } else
+                when (artwork.cover.isBlank() || dbManga.thumbnail_url == artwork.cover) {
+                    true ->
+                        coverCache.getCustomCoverFile(dbManga).takeIf { it.exists() }
+                            ?: coverCache.getCoverFile(dbManga.thumbnail_url, dbManga.favorite)
 
-                false -> coverCache.getCoverFile(artwork.cover)
-            }
+                    false -> coverCache.getCoverFile(artwork.cover)
+                }
 
         val type =
             cover.inputStream().use { ImageUtil.findImageType(it) }
@@ -2118,6 +2216,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
     }
 
     fun openComment(context: Context, chapterId: String) {
+        if (!mangaDetailScreenState.value.manga.isDex) return
         viewModelScope.launchIO {
             when (!isOnline()) {
                 true ->
@@ -2167,6 +2266,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
 
             runCatching {
                 val dbManga = mangaRepository.getMangaById(mangaId)!!
+                if (!isDex(dbManga.source, dbManga.url)) return@launchIO
                 statusHandler.getReadChapterIds(dbManga.uuid()).collect { chapterIds ->
                     val chaptersToMarkRead =
                         mangaDetailScreenState.value.chapters.allChapters
@@ -2326,6 +2426,11 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
     }
 
     fun getChapterUrl(chapter: SimpleChapter): String {
+        val state = mangaDetailScreenState.value.manga
+        if (!state.isDex)
+            return (ExtensionTitles.resolve(state.sourceId) as? HttpSource)
+                ?.getChapterUrl(chapter)
+                .orEmpty()
         return chapter.getHttpSource(sourceManager).getChapterUrl(chapter)
     }
 

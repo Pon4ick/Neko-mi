@@ -41,7 +41,7 @@ interface FeedRepository {
 
     suspend fun deleteAllHistoryForManga(mangaId: Long)
 
-    suspend fun deleteHistoryForChapter(chapterUrl: String)
+    suspend fun deleteHistoryForChapter(chapterId: Long)
 
     fun getChapterItem(manga: Manga, chapter: SimpleChapter): ChapterItem
 

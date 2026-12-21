@@ -30,6 +30,7 @@ import org.nekomanga.domain.library.LibraryPreferences
 import org.nekomanga.domain.network.ResultError
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.usecases.chapters.ChapterUseCases
 import uy.kohesive.injekt.injectLazy
 
@@ -88,9 +89,12 @@ class FollowsSyncProcessor {
                     // A title can have several rows, and a row wiped by a section refresh has
                     // source -1, so read every row of these urls.
                     val rowsByUuid =
-                        mangaRepository.getMangaByUrls(listManga.map { it.url }).groupBy {
-                            it.uuid()
-                        }
+                        mangaRepository
+                            .getMangaByUrls(listManga.map { it.url })
+                            .filter(SourceResolver::supportsDexAccount)
+                            .groupBy {
+                                it.uuid()
+                            }
 
                     val mangaIdsToUpdate = listManga.mapNotNull { networkManga ->
                         updateNotification(networkManga.title, count.andIncrement, listManga.size)
@@ -163,11 +167,12 @@ class FollowsSyncProcessor {
             val countNew = AtomicInteger(0)
 
             val listManga =
-                ids?.split(",")
-                    ?.mapNotNull { it.trim().toLongOrNull() }
-                    ?.chunked(900)
-                    ?.flatMap { chunk -> mangaRepository.getMangaByIds(chunk) }
-                    ?.toList() ?: mangaRepository.getLibraryList()
+                (ids?.split(",")
+                        ?.mapNotNull { it.trim().toLongOrNull() }
+                        ?.chunked(900)
+                        ?.flatMap { chunk -> mangaRepository.getMangaByIds(chunk) }
+                        ?.toList() ?: mangaRepository.getLibraryList())
+                    .filter(SourceResolver::supportsDexAccount)
 
             val mangaIds = listManga.mapNotNull { it.id }
             val mdListTracksByMangaId =

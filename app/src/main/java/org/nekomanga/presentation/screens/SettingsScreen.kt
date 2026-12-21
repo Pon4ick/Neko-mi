@@ -50,6 +50,7 @@ import org.nekomanga.presentation.screens.settings.screens.GeneralSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.LibrarySettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.MangaDexSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.MergeSettingsScreen
+import org.nekomanga.presentation.screens.settings.screens.NekoMiSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.ReaderSettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.SecuritySettingsScreen
 import org.nekomanga.presentation.screens.settings.screens.TrackingSettingsScreen
@@ -121,6 +122,29 @@ fun SettingsScreen(windowSizeClass: WindowSizeClass, onBackPressed: () -> Unit, 
                     preferences = settingsVm.preferences,
                     libraryPreferences = settingsVm.libraryPreferences,
                     mangaDetailsPreferences = settingsVm.mangaDetailsPreferences,
+                )
+                .Content()
+        }
+        entry<Screens.Settings.NekoMi> { screen ->
+            SettingsMainScreen(
+                nekoMi = true,
+                onNavigateClick = { destination ->
+                    openSettingsScreen(
+                        if (isTablet) detailBackStack else backStack,
+                        screen,
+                        destination,
+                    )
+                },
+                onNavigationIconClick = detailNavigationIconClick(screen),
+                incognitoMode = settingsVm.securityPreferences.incognitoMode().get(),
+            )
+        }
+        entry<Screens.Settings.NekoMiPage> { screen ->
+            NekoMiSettingsScreen(
+                    section = screen.section,
+                    onNavigationIconClick = detailNavigationIconClick(screen),
+                    incognitoMode = settingsVm.securityPreferences.incognitoMode().get(),
+                    preferences = settingsVm.preferences,
                 )
                 .Content()
         }
@@ -277,6 +301,10 @@ fun SettingsScreen(windowSizeClass: WindowSizeClass, onBackPressed: () -> Unit, 
             val vm: DebugSettingsViewModel = viewModel()
 
             DebugSettingsScreen(
+                    analyticsEnabled = {
+                        settingsVm.preferences.sendAnalytics().get() &&
+                            !settingsVm.securityPreferences.incognitoMode().get()
+                    },
                     toastEvent = vm.toastEvent,
                     incognitoMode = settingsVm.securityPreferences.incognitoMode().get(),
                     unfollowAllLibraryManga = vm::unfollowAllLibraryManga,

@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.util.chapter.getChapterNum
 import eu.kanade.tachiyomi.util.chapter.syncChaptersWithSource
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import eu.kanade.tachiyomi.util.manga.shouldDownloadNewChapters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +38,9 @@ import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.ScanlatorGroupRepository
 import org.nekomanga.data.database.repository.UploaderRepository
+import org.nekomanga.data.extensions.SourceUpdateFailure
+import org.nekomanga.data.extensions.isDex
+import org.nekomanga.data.extensions.sourceErrorRes
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.toSimpleChapter
 import org.nekomanga.domain.manga.MangaItem
@@ -46,6 +50,7 @@ import org.nekomanga.domain.manga.uuid
 import org.nekomanga.domain.network.message
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.ExtensionUpdater
 import org.nekomanga.usecases.manga.MangaUseCases
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -82,6 +87,22 @@ class MangaUpdateCoordinator {
     private val context: Context by lazy { Injekt.get<Application>().applicationContext }
 
     fun update(mangaItem: MangaItem, isMerging: Boolean) = channelFlow {
+        if (!isDex(mangaItem.source, mangaItem.url)) {
+            try {
+                val result = ExtensionUpdater().update(mangaItem)
+                if (result.detailsLoaded) send(MangaResult.UpdatedManga)
+                if (result.chaptersLoaded) send(MangaResult.UpdatedChapters)
+                result.failure?.let { throw SourceUpdateFailure(it) }
+                send(MangaResult.Success)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                send(MangaResult.Error(e.sourceErrorRes()))
+            } catch (_: LinkageError) {
+                send(MangaResult.Error(R.string.mi_failed_load))
+            }
+            return@channelFlow
+        }
         if (!sourceManager.mangaDex.checkIfUp()) {
             send(MangaResult.Error(R.string.site_down))
             return@channelFlow
@@ -211,7 +232,7 @@ class MangaUpdateCoordinator {
     ): Triple<List<SChapter>, Set<String>, Boolean> = coroutineScope {
         val dexChaptersDeferred = async {
             sourceManager.mangaDex
-                .fetchChapterList(manga)
+                .fetchDexChapterList(manga)
                 .onErr {
                     send(MangaResult.Error(text = "MangaDex chapter fetch failed: ${it.message()}"))
                     throw UpdateError()

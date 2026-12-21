@@ -34,7 +34,6 @@ import org.nekomanga.constants.Constants.TMP_DIR_SUFFIX
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
-import tachiyomi.core.util.storage.DiskUtil
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -212,7 +211,7 @@ class DownloadCache(
         // 3. Create lookup map for O(1) access. Manga with the same title share one folder, so
         // every one of them gets the folder's files.
         val mangaLookup = allManga.groupBy {
-            DiskUtil.buildValidFilename(it.displayTitle()).lowercase(Locale.getDefault())
+            provider.getMangaDirName(it).lowercase(Locale.getDefault())
         }
 
         // 4. Iterate over the folders on disk

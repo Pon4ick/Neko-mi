@@ -41,6 +41,19 @@ object Screens {
 
         @Serializable data object Appearance : Screen
 
+        @Serializable data object NekoMi : Screen
+
+        @Serializable data class NekoMiPage(val section: MiSection) : Screen
+
+        @Serializable
+        enum class MiSection {
+            Appearance,
+            Performance,
+            Extensions,
+            Diagnostics,
+            Reader,
+        }
+
         @Serializable data object Categories : Screen
 
         @Serializable data object Debug : Screen

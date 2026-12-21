@@ -3,13 +3,17 @@ package eu.kanade.tachiyomi.ui.source.latest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.map
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.util.category.CategoryUtil
 import eu.kanade.tachiyomi.util.manga.filterVisibility
 import eu.kanade.tachiyomi.util.manga.resyncDisplayManga
-import eu.kanade.tachiyomi.util.manga.unique
 import eu.kanade.tachiyomi.util.system.launchIO
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,13 +22,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import org.nekomanga.core.preferences.observeAndUpdate
 import org.nekomanga.core.security.SecurityPreferences
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.category.CategoryItem
 import org.nekomanga.domain.details.MangaDetailsPreferences
 import org.nekomanga.domain.library.LibraryPreferences
 import org.nekomanga.domain.network.ResultError
+import org.nekomanga.presentation.screens.browse.CatalogPage
+import org.nekomanga.presentation.screens.browse.CollectionPager
+import org.nekomanga.presentation.screens.browse.DEX
+import org.nekomanga.presentation.screens.browse.Preview
+import org.nekomanga.presentation.screens.browse.activeCatalogs
+import org.nekomanga.presentation.screens.browse.collectionOrders
+import org.nekomanga.presentation.screens.browse.mergeCatalogs
 import org.nekomanga.presentation.screens.library.LibraryDisplayMode
 import org.nekomanga.usecases.category.CategoryUseCases
 import org.nekomanga.usecases.manga.MangaUseCases
@@ -125,6 +138,72 @@ class DisplayViewModel(val displayScreenType: DisplayScreenType) : ViewModel() {
             },
         )
 
+    @Volatile private var collection: CollectionPager? = null
+    private val previews = ConcurrentHashMap<Long, Preview>()
+
+    internal fun preview(id: Long) = previews[id]
+
+    internal val showSourceBadges
+        get() = preferences.showBrowseSourceBadges().get()
+
+    private fun startCollection() {
+        val order = collectionOrders[displayScreenType] ?: return loadNextItems()
+        _displayScreenState.update { it.copy(isLoading = true) }
+        viewModelScope.launchIO {
+            val sources =
+                try {
+                    val context = preferences.context.applicationContext
+                    val disabled = SourceOptions(context).disabled
+                    context
+                        .activeCatalogs(emptyList())
+                        .filterNot { it.key in disabled }
+                        .associateBy { it.key }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+            collection =
+                CollectionPager(
+                    CoroutineScope(viewModelScope.coroutineContext + Dispatchers.IO),
+                    Semaphore(org.nekomanga.presentation.screens.browse.CatalogRuntime.parallel),
+                    order,
+                    sources,
+                    previews,
+                    { page ->
+                        val result =
+                            displayRepository.getPage(page, displayScreenType).getOrElse {
+                                error("MangaDex")
+                            }
+                        CatalogPage(result.hasNextPage, result.displayManga)
+                    },
+                ) { fresh, progress ->
+                    _displayScreenState.update { old ->
+                        val merged =
+                            if (fresh.isEmpty()) old.allDisplayManga
+                            else
+                                order.mergeCatalogs(
+                                    old.allDisplayManga + fresh,
+                                    setOf(DEX) + sources.keys,
+                                )
+                        old.copy(
+                            allDisplayManga = merged,
+                            filteredDisplayManga = merged.filterVisibility(preferences),
+                            page = if (fresh.isNotEmpty()) old.page + 1 else old.page,
+                            isLoading = progress.busy,
+                            endReached = progress.busy || !progress.ready,
+                            failedSources = progress.failed.map { sources[it]?.label ?: it },
+                        )
+                    }
+                }
+            collection?.next()
+        }
+    }
+
+    fun retry() {
+        collection?.next(true) ?: loadNextItems()
+    }
+
     init {
         if (
             displayScreenType is DisplayScreenType.AuthorByName ||
@@ -132,7 +211,7 @@ class DisplayViewModel(val displayScreenType: DisplayScreenType) : ViewModel() {
         ) {
             _displayScreenState.update { it.copy(isDisplayResult = true) }
         }
-        loadNextItems()
+        startCollection()
 
         viewModelScope.launchIO {
             val categories = categoryUseCases.getCategories.get()
@@ -163,7 +242,7 @@ class DisplayViewModel(val displayScreenType: DisplayScreenType) : ViewModel() {
     }
 
     fun loadNextItems() {
-        viewModelScope.launchIO { paginator.loadNextItems() }
+        collection?.next() ?: viewModelScope.launchIO { paginator.loadNextItems() }
     }
 
     fun onResultItemClick(uuid: String) {
@@ -261,12 +340,10 @@ class DisplayViewModel(val displayScreenType: DisplayScreenType) : ViewModel() {
 
     fun updateMangaForChanges() {
         viewModelScope.launchIO {
-            val newDisplayManga =
-                _displayScreenState.value.allDisplayManga
-                    .resyncDisplayManga(mangaRepository)
-                    .unique()
-                    .toList()
+            val before = _displayScreenState.value.allDisplayManga
+            val newDisplayManga = before.resyncDisplayManga(mangaRepository)
             _displayScreenState.update {
+                if (it.allDisplayManga !== before) return@update it
                 it.copy(
                     allDisplayManga = newDisplayManga,
                     filteredDisplayManga = newDisplayManga.filterVisibility(preferences).toList(),

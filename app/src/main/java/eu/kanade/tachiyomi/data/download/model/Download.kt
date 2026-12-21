@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.pageSource
 import org.nekomanga.domain.chapter.SimpleChapter
 import org.nekomanga.domain.chapter.toSimpleChapter
 import org.nekomanga.domain.manga.SimpleManga
@@ -91,7 +92,7 @@ data class Download(
             val chapter = chapterRepository.getChapterById(chapterId)
             chapter?.manga_id ?: return null
             val manga = mangaRepository.getMangaById(chapter.manga_id!!) ?: return null
-            val source = chapter.getHttpSource(sourceManager)
+            val source = manga.pageSource { chapter.getHttpSource(sourceManager) }
 
             return Download(source, manga.toSimpleManga(), chapter.toSimpleChapter()!!)
         }

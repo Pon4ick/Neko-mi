@@ -84,7 +84,7 @@ class AppUpdateChecker {
     }
 }
 
-const val GITHUB_REPO: String = "nekomangaorg/neko"
+const val GITHUB_REPO: String = "Pon4ick/Neko-mi"
 
 const val REPO_URL = "https://github.com/$GITHUB_REPO"
 

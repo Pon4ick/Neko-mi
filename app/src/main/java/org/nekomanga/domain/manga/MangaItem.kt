@@ -173,22 +173,38 @@ fun MangaItem.isLongStrip(): Boolean = this.genre.any { it.equals("long strip", 
 
 fun MangaItem.displayTitle(): String = this.userTitle.ifBlank { this.title }
 
-fun MangaItem.defaultReaderType(): Int {
-    val currentTags = genre.map { it.trim().lowercase(Locale.US) }
-    return when {
-        isLongStrip() -> {
-            ReadingModeType.WEBTOON.flagValue
+fun MangaItem.defaultReaderType(): Int = readerTypeForTags(genre)
+
+internal fun readerTypeForTags(tags: List<String>): Int {
+    var mode = ReadingModeType.DEFAULT
+    for (raw in tags) {
+        val tag = raw.trim().lowercase(Locale.ROOT)
+        val compact = tag.replace(" ", "").replace("-", "").replace("_", "")
+        when {
+            compact.contains("webtoon") ||
+                compact.contains("вебтун") ||
+                compact == "longstrip" ||
+                compact == "лонгстрип" ||
+                compact == "manhwa" ||
+                compact == "манхва" ||
+                compact == "웹툰" ||
+                compact == "вертикальнаяпрокрутка" ||
+                compact == "verticalscroll" -> return ReadingModeType.WEBTOON.flagValue
+            tag == "chinese" || tag == "manhua" || tag.startsWith("english") || tag == "comic" ->
+                mode = ReadingModeType.LEFT_TO_RIGHT
         }
-        currentTags.any { tag ->
-            tag == "long strip" || tag == "manhwa" || tag.contains("webtoon")
-        } -> {
-            ReadingModeType.WEBTOON.flagValue
-        }
-        currentTags.any { tag ->
-            tag == "chinese" || tag == "manhua" || tag.startsWith("english") || tag == "comic"
-        } -> {
-            ReadingModeType.LEFT_TO_RIGHT.flagValue
-        }
-        else -> 0
     }
+    return mode.flagValue
 }
+
+internal fun MangaItem.effectiveReadingMode(default: Int, detectedWebtoon: Boolean = false): Int =
+    when {
+        isLongStrip() -> ReadingModeType.WEBTOON.flagValue
+        viewerFlags != -1 && readingModeType != ReadingModeType.DEFAULT.flagValue -> readingModeType
+        // Earlier versions stored DEFAULT for titles with unrecognized or missing format tags.
+        defaultReaderType() == ReadingModeType.WEBTOON.flagValue ->
+            ReadingModeType.WEBTOON.flagValue
+        detectedWebtoon && defaultReaderType() == ReadingModeType.DEFAULT.flagValue ->
+            ReadingModeType.WEBTOON.flagValue
+        else -> default
+    }

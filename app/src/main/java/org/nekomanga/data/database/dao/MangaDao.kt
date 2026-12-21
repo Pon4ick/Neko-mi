@@ -24,6 +24,9 @@ interface MangaDao {
     @Query("SELECT * FROM manga WHERE id IN (:ids)")
     suspend fun getMangaByIds(ids: List<Long>): List<MangaEntity>
 
+    @Query("SELECT url FROM manga WHERE source = :sourceId AND favorite = 1")
+    fun observeFavoriteUrls(sourceId: Long): Flow<List<String>>
+
     @Query("SELECT * FROM manga WHERE url = :url AND source = :sourceId")
     suspend fun getMangaByUrlAndSourceSync(url: String, sourceId: Long): MangaEntity?
 

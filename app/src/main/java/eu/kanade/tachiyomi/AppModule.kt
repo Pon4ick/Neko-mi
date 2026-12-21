@@ -85,6 +85,8 @@ import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.domain.storage.StoragePreferences
 import org.nekomanga.domain.track.store.DelayedTrackingStore
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.ChapterVisibility
+import org.nekomanga.mi.storage.SourceBindings
 import org.nekomanga.presentation.screens.similar.SimilarRepo
 import org.nekomanga.usecases.category.CategoryUseCases
 import org.nekomanga.usecases.chapters.CalculateChapterFilterUseCase
@@ -117,8 +119,10 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory {
             Room.databaseBuilder(app, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(DatabaseMigrations.MIGRATION_45_46)
-                .fallbackToDestructiveMigration(false)
+                .addMigrations(DatabaseMigrations.MIGRATION_45_46, SourceBindings.migration)
+                .addCallback(
+                    SourceBindings.Import(app.getSharedPreferences("extension_sources", 0)),
+                )
                 .build()
         }
 
@@ -148,6 +152,7 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory<MangaRepository> {
             MangaRepositoryImpl(
                 libraryDao = get<AppDatabase>().libraryDao(),
+                visibility = ChapterVisibility,
                 mangaDao = get<AppDatabase>().mangaDao(), // INJECTED HERE
                 mangaDexPreferences = get(),
                 libraryPreferences = get(),
@@ -203,7 +208,8 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory {
             Json {
                 ignoreUnknownKeys = true
-                isLenient = true
+                // Mihon extensions expect omitted nullable response fields to decode as null.
+                explicitNulls = false
             }
         }
 
@@ -286,11 +292,11 @@ class AppModule(val app: Application) : InjektModule {
 
         addSingleton(AggregateDetailedStatsUseCase())
 
-        addSingletonFactory<FeedRepository> { FeedRepositoryImpl() }
+        addSingletonFactory<FeedRepository> {
+            FeedRepositoryImpl(visible = ChapterVisibility::visible)
+        }
 
         addSingleton(AppSnackbarManager())
-
-        addSingletonFactory { Json { ignoreUnknownKeys = true } }
 
         addSingletonFactory { MangaShortcutManager() }
 

@@ -3,11 +3,19 @@ package eu.kanade.tachiyomi.data.database.models
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.utils.FollowStatus
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.domain.storage.StorageManager
 import uy.kohesive.injekt.injectLazy
 
 open class MangaImpl : Manga {
+    override var banner: String? = null
+    override var contentRating: SManga.ContentRating? = null
+    override var readingMode: SManga.ReadingMode? = null
+    override var trackers: Map<SManga.Tracker, String> = emptyMap()
+    override var update_strategy = UpdateStrategy.ALWAYS_UPDATE
+    override var memo = JsonObject(emptyMap())
 
     override var id: Long? = null
 
@@ -112,12 +120,12 @@ open class MangaImpl : Manga {
 
         val manga = other as Manga
 
-        return url == manga.url
+        return source == manga.source && url == manga.url
     }
 
     override fun hashCode(): Int {
         return if (::url.isInitialized) {
-            url.hashCode()
+            31 * source.hashCode() + url.hashCode()
         } else {
             (id ?: 0L).hashCode()
         }

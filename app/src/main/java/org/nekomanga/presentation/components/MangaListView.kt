@@ -57,7 +57,7 @@ fun MangaList(
                 val layoutInfo = scrollState.layoutInfo
                 val totalItems = layoutInfo.totalItemsCount
                 val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisibleItemIndex >= (totalItems - 1)
+                totalItems == mangaList.size && lastVisibleItemIndex >= (totalItems - 1)
             }
                 .collect { isAtEnd ->
                     if (isAtEnd) {
@@ -215,6 +215,7 @@ fun MangaRow(
                         true -> 2
                         false -> 1
                     }
+                SourceBadge(displayManga, shouldOutlineCover)
                 MangaListTitle(title = displayManga.getTitle(), maxLines = titleLineCount)
                 MangaListSubtitle(
                     text = displayManga.displayText,

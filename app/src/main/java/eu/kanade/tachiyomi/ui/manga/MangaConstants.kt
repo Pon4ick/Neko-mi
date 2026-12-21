@@ -39,6 +39,7 @@ object MangaConstants {
     @Immutable
     data class MangaScreenGeneralState(
         val isRefreshing: Boolean = false,
+        val sourceErrorRes: Int? = null,
         val isSearching: Boolean = false,
         val firstLoad: Boolean = true,
         val snackbarColor: SnackbarColor? = null,
@@ -58,6 +59,8 @@ object MangaConstants {
 
     @Immutable
     data class MangaScreenMangaState(
+        val sourceId: Long = -1,
+        val isDex: Boolean = true,
         val initialized: Boolean = false,
         val inLibrary: Boolean = false,
         val isMerged: MergeConstants.IsMergedManga = MergeConstants.IsMergedManga.No,
@@ -299,8 +302,8 @@ object MangaConstants {
 
     @Immutable
     class DescriptionActions(
-        val genreSearch: (String) -> Unit,
-        val genreSearchLibrary: (String) -> Unit,
+        val genreSearch: ((String) -> Unit)?,
+        val genreSearchLibrary: ((String) -> Unit)?,
         val altTitleClick: (String) -> Unit,
         val altTitleResetClick: () -> Unit,
     )
@@ -309,7 +312,9 @@ object MangaConstants {
     class InformationActions(
         val titleLongClick: (String) -> Unit,
         val creatorCopy: (String) -> Unit,
-        val creatorSearch: (String) -> Unit,
+        val creatorSearch: ((String) -> Unit)?,
+        val sourceName: String = "",
+        val sourceClick: () -> Unit = {},
     )
 
     @Immutable

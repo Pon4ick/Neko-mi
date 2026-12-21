@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.pageSource
 import org.nekomanga.domain.chapter.toSimpleChapter
 import uy.kohesive.injekt.injectLazy
 
@@ -90,7 +91,7 @@ class DownloadStore(context: Context, private val sourceManager: SourceManager) 
                         ?: continue
                 val chapter = chapterRepository.getChapterById(chapterId) ?: continue
                 val simpleChapter = chapter.toSimpleChapter() ?: continue
-                val source = chapter.getHttpSource(sourceManager)
+                val source = manga.pageSource { chapter.getHttpSource(sourceManager) }
                 downloads.add(Download(source, manga.toSimpleManga(), simpleChapter))
             }
         }

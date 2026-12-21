@@ -26,6 +26,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.work.Configuration
 import coil3.SingletonImageLoader
+import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import eu.kanade.tachiyomi.AppModule
 import eu.kanade.tachiyomi.PreferenceModule
 import eu.kanade.tachiyomi.crash.CrashActivity
@@ -46,12 +48,15 @@ import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.notification
 import java.security.Security
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.conscrypt.Conscrypt
 import org.nekomanga.core.network.NetworkPreferences
 import org.nekomanga.core.security.SecurityPreferences
+import org.nekomanga.data.extensions.ExtensionUpdateWorker
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.CrashReportingTree
 import org.nekomanga.logging.DebugReportingTree
@@ -127,6 +132,7 @@ open class App :
 
         ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.Default) {
             setupNotificationChannels()
+            if (currentProcessName() == packageName) ExtensionUpdateWorker.schedule(this@App)
             MangaCoverMetadata.load()
         }
 
@@ -140,6 +146,20 @@ open class App :
             .changes()
             .onEach { AppCompatDelegate.setDefaultNightMode(it) }
             .launchIn((ProcessLifecycleOwner.get().lifecycleScope))
+
+        if (currentProcessName() == packageName && FirebaseApp.getApps(this).isNotEmpty()) {
+            combine(
+                    preferences.sendAnalytics().changes(),
+                    securityPreferences.incognitoMode().changes(),
+                ) { enabled, incognito ->
+                    enabled && !incognito
+                }
+                .distinctUntilChanged()
+                .onEach { enabled ->
+                    FirebaseAnalytics.getInstance(this).setAnalyticsCollectionEnabled(enabled)
+                }
+                .launchIn(ProcessLifecycleOwner.get().lifecycleScope)
+        }
 
         // Show notification to disable Incognito Mode when it's enabled
         securityPreferences

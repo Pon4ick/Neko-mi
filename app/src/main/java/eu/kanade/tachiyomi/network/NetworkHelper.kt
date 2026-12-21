@@ -2,18 +2,24 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import com.google.common.net.HttpHeaders
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.MangaDexLoginHelper
 import eu.kanade.tachiyomi.util.lang.isUUID
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.Dispatcher
 import okhttp3.Headers
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.nekomanga.BuildConfig
 import org.nekomanga.constants.Constants
 import org.nekomanga.constants.MdConstants
@@ -26,7 +32,8 @@ import org.nekomanga.core.network.interceptor.loggingInterceptor
 import org.nekomanga.core.network.interceptor.rateLimit
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
-import tachiyomi.core.network.AndroidCookieJar
+import org.nekomanga.mi.sources.SourceProfiles
+import tachiyomi.core.network.AndroidCookieJar as NekoCookies
 import tachiyomi.core.network.PREF_DOH_360
 import tachiyomi.core.network.PREF_DOH_ADGUARD
 import tachiyomi.core.network.PREF_DOH_ALIDNS
@@ -55,7 +62,16 @@ import tachiyomi.core.network.interceptors.CleartextPolicyInterceptor
 import tachiyomi.core.network.interceptors.CloudflareInterceptor
 import uy.kohesive.injekt.injectLazy
 
-class NetworkHelper(val context: Context) {
+class NetworkHelper private constructor(val context: Context, private val profile: String?) {
+    constructor(context: Context) : this(context, null)
+
+    private val scoped by lazy { ConcurrentHashMap<String, NetworkHelper>() }
+
+    internal fun forSource(source: Source): NetworkHelper {
+        val name = SourceProfiles.name(source) ?: return this
+        return scoped.computeIfAbsent(name) { NetworkHelper(context, it) }
+    }
+
     private val networkPreferences: NetworkPreferences by injectLazy()
 
     private val mangadexPreferences: MangaDexPreferences by injectLazy()
@@ -66,7 +82,12 @@ class NetworkHelper(val context: Context) {
 
     private val cacheSize = 5L * 1024 * 1024 // 5 MiB
 
-    val cookieManager = AndroidCookieJar()
+    val cookieManager = profile?.let(SourceProfiles::jar) ?: NekoCookies()
+    val cookieJar = AndroidCookieJar(cookieManager)
+    val cloudflareClient: OkHttpClient
+        get() = extensionClient
+
+    fun defaultUserAgentProvider() = Constants.USER_AGENT
 
     private val sharedPriorityInterceptor =
         PriorityRateLimitInterceptor(
@@ -132,7 +153,7 @@ class NetworkHelper(val context: Context) {
                     .connectTimeout(15, TimeUnit.SECONDS)
                     .readTimeout(15, TimeUnit.SECONDS)
                     .callTimeout(1, TimeUnit.MINUTES)
-                    .cache(Cache(cacheDir, cacheSize))
+                    .cache(if (profile == null) Cache(cacheDir, cacheSize) else null)
                     .cookieJar(cookieManager)
                     .apply {
                         when (networkPreferences.dohProvider().get()) {
@@ -202,22 +223,43 @@ class NetworkHelper(val context: Context) {
             .build()
     }
 
-    val cloudFlareClient = buildCloudFlareClient()
+    val cloudFlareClient by lazy { buildCloudFlareClient() }
 
-    val client = buildPriorityRateLimitedClient()
+    // Installed extensions link to getClient() and inspect the interceptor chain by class name.
+    @get:JvmName("getClient")
+    val extensionClient by lazy {
+        baseClientBuilder
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor())
+            .addInterceptor(CloudflareInterceptor(context, cookieManager) { Constants.USER_AGENT })
+            .build()
+    }
 
-    val mangadexClient =
+    private class UncaughtExceptionInterceptor : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response =
+            try {
+                chain.proceed(chain.request())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                throw IOException(e)
+            }
+    }
+
+    @get:JvmName("getNekoClient") val client by lazy { buildPriorityRateLimitedClient() }
+
+    val mangadexClient by lazy {
         client
             .newBuilder()
             .addInterceptor(HeadersInterceptor(MdConstants.baseUrl))
             .addInterceptor(loggingInterceptor({ networkPreferences.verboseLogging().get() }, json))
             .build()
+    }
+    val cdnClient by lazy { buildCdnRateLimitedClient() }
 
-    val cdnClient = buildCdnRateLimitedClient()
+    val atHomeClient by lazy { buildAtHomeRateLimitedClient() }
 
-    val atHomeClient = buildAtHomeRateLimitedClient()
-
-    val authClient = buildRateLimitedAuthenticatedClient()
+    val authClient by lazy { buildRateLimitedAuthenticatedClient() }
 
     val headers =
         Headers.Builder()

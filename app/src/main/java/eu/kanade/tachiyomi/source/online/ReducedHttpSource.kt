@@ -22,6 +22,8 @@ import tachiyomi.core.network.newCachelessCallWithProgress
 typealias SChapterStatusPair = Pair<SChapter, Boolean>
 
 abstract class ReducedHttpSource : HttpSource() {
+    override val client
+        get() = network.client
 
     abstract suspend fun searchManga(query: String): List<SManga>
 

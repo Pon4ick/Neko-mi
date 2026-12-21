@@ -75,6 +75,10 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
             if (supportsDynamic) Themes.Monet else Themes.Neko,
         )
 
+    fun showLibrarySourceBadges() = preferenceStore.getBoolean("mi_library_source_badges", true)
+
+    fun showBrowseSourceBadges() = preferenceStore.getBoolean("mi_browse_source_badges", true)
+
     fun useVividColorHeaders() = this.preferenceStore.getBoolean("vivid_color_headers", true)
 
     fun showNavigationOverlayNewUser() =
@@ -121,7 +125,9 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
 
     fun suwayomiLoginMode() = this.preferenceStore.getEnum("suwayomi_login_mode", LoginMode.None)
 
-    fun sendCrashReports() = this.preferenceStore.getBoolean("acra.enabled", true)
+    fun sendAnalytics() = this.preferenceStore.getBoolean("mi_send_analytics", false)
+
+    fun sendCrashReports() = this.preferenceStore.getBoolean("acra.enabled", false)
 
     fun trackUsername(sync: TrackService) =
         this.preferenceStore.getString(Keys.trackUsername(sync.id))

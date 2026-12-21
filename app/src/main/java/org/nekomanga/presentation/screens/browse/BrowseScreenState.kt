@@ -25,7 +25,13 @@ data class BrowseScreenState(
     val otherResults: List<DisplayResult> = listOf(),
     val error: UiText? = null,
     val endReached: Boolean = false,
-    val page: Int = 1,
+    val generation: Long = 0,
+    val sourceNames: Map<String, String> = mapOf(DEX to DEX),
+    val selection: Set<String> = emptySet(),
+    val failed: Set<String> = emptySet(),
+    val unsupported: Set<String> = emptySet(),
+    val localTitleOrder: Boolean = false,
+    val showSource: Boolean = true,
     val deepLinkHandled: Boolean = false,
     val isList: Boolean,
     val libraryEntryVisibility: Int,
@@ -78,6 +84,8 @@ enum class BrowseScreenType {
 
 @Immutable
 data class FilterActions(
+    val refreshSources: (String?) -> Unit,
+    val selectSources: (Set<String>) -> Unit,
     val filterClick: () -> Unit,
     val saveFilterClick: (String) -> Unit,
     val deleteFilterClick: (String) -> Unit,

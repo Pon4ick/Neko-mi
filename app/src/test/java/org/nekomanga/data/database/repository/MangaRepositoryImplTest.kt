@@ -1,6 +1,7 @@
 package org.nekomanga.data.database.repository
 
 import eu.kanade.tachiyomi.data.database.models.MangaImpl
+import eu.kanade.tachiyomi.source.SourceManager
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveAtMostSize
 import io.kotest.matchers.shouldBe
@@ -208,6 +209,6 @@ class MangaRepositoryImplTest {
     }
 
     private companion object {
-        const val MANGADEX = 2L
+        val MANGADEX = SourceManager.getId("en")
     }
 }

@@ -79,8 +79,9 @@ abstract class WebViewInterceptor(
         await(30, TimeUnit.SECONDS)
     }
 
-    fun createWebView(request: Request): WebView {
+    fun createWebView(request: Request, configure: (WebView) -> Unit = {}): WebView {
         return WebView(context).apply {
+            configure(this)
             setDefaultSettings()
             // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
             settings.userAgentString = request.header("User-Agent") ?: defaultUserAgentProvider()

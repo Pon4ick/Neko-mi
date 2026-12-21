@@ -140,6 +140,7 @@ class ReaderViewModelSaveProgressTest {
 
         val readerPreferences: ReaderPreferences = mockk(relaxed = true)
         every { readerPreferences.defaultReadingMode() } returns preference(0)
+        every { readerPreferences.detectWebtoonPages() } returns preference(false)
         every { readerPreferences.defaultOrientationType() } returns preference(0)
         val incognitoMode: Preference<Boolean> = mockk { every { get() } answers { incognito } }
         val securityPreferences: SecurityPreferences = mockk(relaxed = true)

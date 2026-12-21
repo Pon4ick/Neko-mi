@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Neko-mi</string>
+    <string name="onboarding_heading">Welcome to Neko-mi</string>
+    <string name="onboarding_guides_returning_user">Already used Neko or Neko-mi before?</string>
+    <string name="storage_usage_info">This shows the total space on your device\'s storage drives, not just the space Neko-mi uses.</string>
+    <string name="information_webview_required">Neko-mi requires WebView</string>
+    <string name="pull_follows_to_library_summary">Adds titles from your MangaDex Follows list to your Neko-mi library if they are missing.</string>
+    <string name="mi_extensions">Extensions</string>
+    <string name="mi_repositories">Repositories</string>
+    <string name="mi_add_repository">Add repository</string>
+    <string name="mi_no_repositories">Add a repository to browse extensions and check for updates.</string>
+    <string name="mi_trusted">Trusted</string>
+    <string name="mi_untrusted">Not trusted</string>
+    <string name="mi_clear">Clear search</string>
+    <string name="mi_page">Page %1$d</string>
+    <string name="mi_source_settings">Source settings</string>
+    <!-- Exact EN/RU pairs for labels supplied by extension APKs without localized resources. -->
+    <string-array name="mi_source_labels" translatable="false">
+        <item>Source settings</item><item>Настройки источника</item>
+        <item>Open in WebView</item><item>Открыть в WebView</item>
+        <item>Could not open the settings for this source.</item><item>Не удалось открыть настройки источника.</item>
+        <item>Show author\'s notes</item><item>Показывать заметки автора</item>
+        <item>Enable to see the author\'s notes at the end of chapters (if they\'re there).</item><item>Заметки автора появятся в конце каждой главы</item>
+        <item>Split posts into individual chapters</item><item>Разделять публикации на главы</item>
+        <item>Each post of a pool becomes its own chapter</item><item>Каждая публикация в подборке станет отдельной главой</item>
+        <item>Title language</item><item>Язык названий</item>
+        <item>Russian</item><item>Русский</item>
+        <item>English</item><item>Английский</item>
+        <item>Original</item><item>Оригинальный</item>
+        <item>One version per chapter</item><item>Одна версия каждой главы</item>
+        <item>Chapters from all groups</item><item>Главы всех команд</item>
+        <item>One chapter per number, prioritizing preferred groups</item><item>Одна глава на номер, по предпочитаемым командам</item>
+        <item>Preferred groups</item><item>Предпочитаемые команды</item>
+        <item>Separate groups with commas in order of preference. If none are available, use the first version on the site.</item><item>Через запятую, по порядку. Если ни одной нет, остаётся ветка, которую сайт показывает первой</item>
+        <item>Hidden groups</item><item>Скрытые команды</item>
+        <item>Separate groups with commas. Chapters from these groups are hidden.</item><item>Через запятую. Главы этих команд не показываются</item>
+        <item>Hide chapters</item><item>Скрывать главы</item>
+        <item>All chapters are shown</item><item>Показываются все главы</item>
+        <item>Chapters less than 4 days old are hidden</item><item>Главы новее 4 дней скрыты</item>
+    </string-array>
+    <string name="mi_repo_url">Repository URL</string>
+    <string name="mi_repo_help">Enter an HTTPS link to index.pb, index.json, index.min.json or repo.json. Adding a repository does not install or trust its packages.</string>
+    <string name="mi_repo_invalid">Enter a valid HTTPS repository URL without credentials, query or fragment.</string>
+    <string name="mi_repo_duplicate">This repository is already listed.</string>
+    <string name="mi_repo_network">Could not download the index. Check the URL and connection.</string>
+    <string name="mi_repo_format">Invalid or unsupported extension index. The size limit is 8 MiB.</string>
+    <string name="mi_group_count">%1$s (%2$d)</string>
+    <string name="mi_available">Available</string>
+    <string name="mi_waiting">Waiting for download…</string>
+    <string name="mi_download_failed">Could not download the APK. Check your connection and try again.</string>
+    <string name="mi_downloading">Downloading…</string>
+    <string name="mi_progress">Downloading… %1$d%%</string>
+    <string name="mi_installing">Installing…</string>
+    <string name="mi_install_success">Extension installed</string>
+    <string name="mi_install_error">Android could not install this extension.</string>
+    <string name="mi_cancelled">Installation cancelled</string>
+    <string name="mi_local">Install from APK</string>
+    <string name="mi_local_repository">Local</string>
+    <string name="mi_installed">Installed</string>
+    <string name="mi_installed_elsewhere">Installed from another repository</string>
+    <string name="mi_installed_locally">Installed locally</string>
+    <string name="mi_inspect">Checking extension…</string>
+    <string name="mi_invalid_apk">Cannot use this APK. Check the package, version, signer and extension API (1.6). Maximum size: 64 MiB.</string>
+    <string name="mi_failed_load">Could not load these sources. The extension may require unsupported APIs.</string>
+    <string name="mi_identity">%1$s\n%2$s (%3$d)\n\nSHA-256\n%4$s</string>
+    <string name="mi_load_once">Trust and load once</string>
+    <string name="mi_sources">Sources</string>
+    <string name="mi_find_source">Search sources by name</string>
+    <string name="mi_open_source">Open</string>
+    <string name="mi_remove_all_sources">Uninstall %1$s (%2$s)? Android will remove all sources provided by this extension.</string>
+    <string name="mi_remove_package">Uninstall %1$s (%2$s)? Android will remove all these sources:</string>
+    <string name="mi_catalog_filters">Sort and filter</string>
+    <string name="mi_popular">Popular</string>
+    <string name="mi_latest">Latest</string>
+    <string name="mi_include">Include</string>
+    <string name="mi_exclude">Exclude</string>
+    <string name="mi_ignore">Ignore</string>
+    <string name="mi_no_trust">Open Extensions, choose the installed extension in its repository or Local, then select Trust and remember to show its sources here.</string>
+    <string name="mi_source_failed">Could not load %1$s. Check the extension in its repository or Local.</string>
+    <string name="mi_remember">Trust and remember</string>
+    <string name="mi_revoke">Revoke trust</string>
+    <string name="mi_trust_note">Remembering allows this package and updates signed with this certificate to run whenever you open Sources.</string>
+    <string name="mi_trusted_note">Trusted on this device. Revoking trust prevents future automatic loads. Restart the app to stop already loaded code.</string>
+    <string name="mi_load_warning">Trusting this extension lets its code access Neko-mi data. Verify the package and certificate before continuing.</string>
+    <string name="mi_loaded">Discovered sources</string>
+    <string name="mi_install_failed">Android could not open the package installer.</string>
+    <string name="mi_mismatch">Signer mismatch</string>
+    <string name="mi_mismatch_info">The installed package has a different signer from this repository. Verify the signing certificate before replacing the package.</string>
+    <string name="mi_source_error">The source could not load this content.</string>
+    <string name="mi_source_web_login">Sign in via WebView to access this content, then refresh.</string>
+    <string name="mi_source_sign_in">Sign in to the source to view this content, then refresh.</string>
+    <string name="mi_source_restricted">The source restricted access to this content.</string>
+    <string name="mi_source_challenge">Complete the Cloudflare check in WebView.</string>
+    <string name="mi_source_login_action">Sign in</string>
+    <string name="mi_source_login_prompt">Sign in to %1$s to access this content.</string>
+    <string name="mi_empty">No results</string>
+    <string name="mi_previous">Previous</string>
+    <string name="mi_next">Next</string>
+    <string name="mi_uninstall">Uninstall extension</string>
+    <string name="mi_delete_failed">Could not open the system uninstaller.</string>
+    <string name="mi_configure">Settings for %1$s</string>
+    <string name="mi_settings_failed">Could not open the settings for this source.</string>
+    <string name="mi_all_languages">All</string>
+    <string name="mi_multi_language">Multilingual</string>
+    <string name="mi_disabled">Disabled</string>
+    <string name="mi_updates_available">Extension updates available: %1$d</string>
+    <string name="mi_update_location">Open the repository in Browse → Extensions to review updates.</string>
+    <string name="mi_source_badges">Badges</string>
+    <string name="mi_requests">Source requests</string>
+    <string name="mi_traffic">Cache and data usage</string>
+    <string name="mi_update_settings">Extension updates</string>
+    <string name="mi_catalog_settings">Catalog filters</string>
+    <string name="mi_security">Trust</string>
+    <string name="mi_tools">Source tools</string>
+    <string name="mi_maintenance">Maintenance</string>
+    <string name="mi_badge_language">Show language on source badges</string>
+    <string name="mi_hide_single">Hide badges when only one source is active</string>
+    <string name="mi_hide_dex">Hide MangaDex badges</string>
+    <string name="mi_badge_position">Badge position on covers</string>
+    <string name="mi_badge_size">Badge size</string>
+    <string name="mi_start">Top start</string>
+    <string name="mi_center">Top center</string>
+    <string name="mi_end">Top end</string>
+    <string name="mi_small">Small</string>
+    <string name="mi_regular">Default</string>
+    <string name="mi_large">Large</string>
+    <string name="mi_performance">Performance</string>
+    <string name="mi_load_budget">Overall loading timeout</string>
+    <string name="mi_date_budget">Chapter date timeout</string>
+    <string name="mi_parallel">Concurrent source requests</string>
+    <string name="mi_cache_time">Extension collection cache duration</string>
+    <string name="mi_saver">Data saver for extension sources</string>
+    <string name="mi_saver_info">Skip extra requests for chapter dates. Titles without cached dates appear after dated titles.</string>
+    <string name="mi_secs">%1$d s</string>
+    <string name="mi_mins">%1$d min</string>
+    <string name="mi_hours">%1$d h</string>
+    <string name="mi_auto">Automatically check for extension updates</string>
+    <string name="mi_interval">Update check interval</string>
+    <string name="mi_notify">Notify about extension updates</string>
+    <string name="mi_wifi">Only check automatically on Wi-Fi</string>
+    <string name="mi_languages_only">Hide extensions outside device languages</string>
+    <string name="mi_unavailable_toggle">Show unavailable and outdated extensions</string>
+    <string name="mi_manage_trust">Manage trusted extensions</string>
+    <string name="mi_revoke_prompt">Revoke trust for %1$s? To trust it again, review it in Browse.</string>
+    <string name="mi_diagnostics">Diagnostics</string>
+    <string name="mi_probe">Check extension sources</string>
+    <string name="mi_latency">%1$s · %2$d ms</string>
+    <string name="mi_reachable">Available</string>
+    <string name="mi_unreachable">Unavailable</string>
+    <string name="mi_clear_source">Clear source cache</string>
+    <string name="mi_cleared">Collection and chapter date cache cleared</string>
+    <string name="mi_errors">Extension error log</string>
+    <string name="mi_log_info">This session only • Last 50 errors</string>
+    <string name="mi_reset">Reset Neko-mi settings</string>
+    <string name="mi_reset_info">Restore defaults for badges, performance and extension settings? This keeps your library, repositories and trust decisions.</string>
+    <string name="mi_empty_list">No entries</string>
+    <string name="mi_library_source_badges">Show source badges in Library</string>
+    <string name="mi_library_source_badges_summary">Show the source name on manga covers in your library.</string>
+    <string name="mi_browse_source_badges">Show source badges in Browse</string>
+    <string name="mi_browse_source_badges_summary">Show the source name on covers in search results and source catalogs.</string>
+    <string name="mi_all_sources">All active sources</string>
+    <string name="mi_catalog_timeout">The catalog took too long to load. Try again.</string>
+
+    <string name="mi_loaded_order">Sorted by title across loaded pages</string>
+    <string name="mi_unavailable_source">Unavailable source</string>
+    <string name="mi_retry_sources">Retry failed sources: %1$s</string>
+    <string name="mi_unsupported_order">Sort unavailable, skipped: %1$s</string>
+    <string name="mi_crashlytics_test">Test Crashlytics</string>
+    <string name="mi_crashlytics_test_summary">Record a non-fatal error. Fully restart the app to upload the report.</string>
+    <string name="mi_crashlytics_queued">Test error queued. Restart the app to upload it.</string>
+    <string name="mi_crashlytics_disabled">Enable crash reports in Advanced settings first.</string>
+    <string name="mi_crashlytics_unavailable">Crashlytics is unavailable in this build.</string>
+    <string name="mi_analytics">Firebase Analytics</string>
+    <string name="mi_analytics_summary">Share app usage statistics with Google. Paused in incognito mode.</string>
+    <string name="mi_analytics_test">Test Firebase Analytics</string>
+    <string name="mi_analytics_logged">Test event logged: neko_mi_test</string>
+    <string name="mi_analytics_disabled">Enable Firebase Analytics in Advanced settings and turn off incognito mode.</string>
+    <string name="detect_webtoon_pages">Detect Webtoon by page size (experimental)</string>
+    <string name="detect_webtoon_pages_summary">Check the first 5 pages for images at least 3 times as tall as they are wide. Use Webtoon on the next open in automatic mode.</string>
+    <string name="webtoon_page_threshold">Tall pages required</string>
+    <string name="webtoon_page_count">%1$d of 5</string>
+    <string name="mi_backup_excluded">Titles excluded from this backup: %1$d</string>
+    <string name="mi_backup_unsupported">No titles can be restored. Check the backup format and source identities.</string>
+    <string name="mi_backup_neko_only">Original Neko compatibility (MangaDex only)</string>
+    <string name="mi_replace_signer">Change the source for saved titles?</string>
+    <string name="mi_replace_signer_detail">%1$s (%2$s) has a different signing certificate. Link all saved titles from this source to the new installation only if you recognize the change.\n\nPrevious SHA-256:\n%3$s\n\nNew SHA-256:\n%4$s</string>
+    <string name="mi_replace_signer_action">Link saved titles</string>
+    <string name="mi_profile_required">Update Android System WebView to sign in with a separate source profile.</string>
+</resources>

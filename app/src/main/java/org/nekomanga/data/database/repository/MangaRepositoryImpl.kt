@@ -15,8 +15,11 @@ import org.nekomanga.data.database.dao.MangaDao
 import org.nekomanga.data.database.mapper.toEntity
 import org.nekomanga.data.database.mapper.toLibraryManga
 import org.nekomanga.data.database.mapper.toManga
+import org.nekomanga.data.extensions.SourceSessions
 import org.nekomanga.domain.library.LibraryPreferences
 import org.nekomanga.domain.site.MangaDexPreferences
+import org.nekomanga.mi.sources.ChapterVisibility
+import org.nekomanga.mi.sources.SourceResolver
 
 // SQLite caps a statement at 999 bind variables (SQLITE_MAX_VARIABLE_NUMBER) on older Android.
 // Exceeding it throws "too many SQL variables"; 900 leaves margin. getMangaByUrls expands each
@@ -30,11 +33,18 @@ class MangaRepositoryImpl(
     private val libraryPreferences: LibraryPreferences,
     // Injecting the dispatcher is best practice for testing, defaulting to IO
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val visibility: ChapterVisibility? = null,
 ) : MangaRepository {
 
     override fun observeLibrary(): Flow<List<LibraryManga>> {
         return combine(
-                libraryDao.observeLibrary(),
+                libraryDao.observeLibrary().let { flow ->
+                    if (visibility == null) flow
+                    else
+                        flow.combine(SourceSessions.revisions) { rows, _ ->
+                            visibility.library(rows)
+                        }
+                },
                 mangaDexPreferences.blockedGroups().changes(),
                 mangaDexPreferences.blockedUploaders().changes(),
                 libraryPreferences.chapterScanlatorFilterOption().changes(),
@@ -56,7 +66,7 @@ class MangaRepositoryImpl(
     override suspend fun getLibraryList(): List<LibraryManga> {
         // Fetch everything sequentially (or you could use async/await here,
         // but reading from preferences memory cache is instant anyway)
-        val rawLibraryList = libraryDao.getLibraryList()
+        val rawLibraryList = libraryDao.getLibraryList().let { visibility?.library(it) ?: it }
         val blockedGroups = mangaDexPreferences.blockedGroups().get()
         val blockedUploaders = mangaDexPreferences.blockedUploaders().get()
         val scanlatorPref = libraryPreferences.chapterScanlatorFilterOption().get()
@@ -87,7 +97,7 @@ class MangaRepositoryImpl(
             .map { it.toManga() }
 
     override suspend fun getMangaByUrlAndSource(url: String, sourceId: Long): Manga? {
-        return urlForms(url)
+        return SourceResolver.lookupUrls(sourceId, url, ::urlForms)
             .firstNotNullOfOrNull { mangaDao.getMangaByUrlAndSourceSync(it, sourceId) }
             ?.toManga()
     }

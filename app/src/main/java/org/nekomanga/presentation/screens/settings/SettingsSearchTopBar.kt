@@ -12,7 +12,7 @@ import org.nekomanga.presentation.functions.getTopAppBarColor
 @Composable
 fun SettingsSearchTopBar(
     onSearch: (String?) -> Unit,
-    onNavigationIconClick: () -> Unit,
+    onNavigationIconClick: (() -> Unit)?,
     incognitoMode: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
@@ -24,8 +24,8 @@ fun SettingsSearchTopBar(
         color = color,
         navigationIcon = Icons.AutoMirrored.Default.ArrowBack,
         navigationIconLabel = stringResource(R.string.back),
-        navigationEnabled = true,
-        onNavigationIconClicked = onNavigationIconClick,
+        navigationEnabled = onNavigationIconClick != null,
+        onNavigationIconClicked = onNavigationIconClick ?: {},
         incognitoMode = incognitoMode,
         scrollBehavior = scrollBehavior,
     )

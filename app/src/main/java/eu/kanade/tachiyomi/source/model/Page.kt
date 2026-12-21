@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.source.model
 
 import android.net.Uri
+import eu.kanade.tachiyomi.network.ProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import tachiyomi.core.network.ProgressListener
 
 @Serializable
 open class Page(
@@ -15,6 +15,33 @@ open class Page(
     val mangaDexChapterId: String = "",
     @Transient var uri: Uri? = null, // Deprecated but can't be deleted due to extensions
 ) : ProgressListener {
+    @Deprecated("Extension binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        index: Int,
+        url: String = "",
+        imageUrl: String? = null,
+        uri: Uri? = null,
+    ) : this(index, url, imageUrl, "", uri)
+
+    @Transient var musicKey: String? = null
+
+    constructor(
+        url: String = "",
+        imageUrl: String? = null,
+        musicKey: String? = null,
+    ) : this(0, url, imageUrl, "", null) {
+        this.musicKey = musicKey
+    }
+
+    @Deprecated("Extension binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        index: Int,
+        url: String,
+        imageUrl: String?,
+        musicKey: String?,
+    ) : this(index, url, imageUrl, "", null) {
+        this.musicKey = musicKey
+    }
 
     val number: Int
         get() = index + 1

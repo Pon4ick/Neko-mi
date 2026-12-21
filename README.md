@@ -1,3 +1,19 @@
+# Neko-mi
+
+Neko-mi extends [Neko](https://github.com/nekomangaorg/Neko) with independent sources in the original library, manga details and reader. Use a full Neko-mi backup to keep extension titles. Choose original Neko compatibility for a MangaDex-only export. Restoring a backup never grants trust to an extension.
+
+## Fork architecture and upstream compatibility
+
+Neko-mi extends Neko in place. We reuse its screens, reader and workflows so that improvements from upstream can reach all supported sources.
+
+Keep new fork-specific business logic in `org.nekomanga.mi`. Prefer existing Neko interfaces, Kotlin extensions, injected adapters and Compose wrappers. When an upstream file needs a change, keep it to a small integration point. Changes to Neko’s core rules require explicit project owner approval.
+
+After each upstream update, verify database migrations, backup transfers in both directions, MangaDex, existing merged sources and Mihon extensions. Test the library, reader and downloads with both original and independent sources.
+
+---
+
+The project links, downloads and support channels below belong to upstream Neko.
+
 <div align="center">
 <a href="https://github.com/nekomangaorg/Neko"><img src="./.github/assets/logo.png" alt="Neko" width="200"></a>
 

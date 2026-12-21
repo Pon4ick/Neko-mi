@@ -10,6 +10,7 @@ import io.mockk.mockk
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,17 +42,17 @@ class BackupFileValidatorTest {
 
     @Test
     fun `backup holding only rows with source -1 does not warn about missing MangaDex manga`() {
-        assertFalse(validate(row(source = -1L)).missingMangaDexEntries)
+        assertFalse(validate(row(source = -1L)).missingSupportedEntries)
     }
 
     @Test
     fun `backup holding only rows with source -1 and other urls warns about missing MangaDex manga`() {
-        assertTrue(validate(row(source = -1L, url = "/manga/12345")).missingMangaDexEntries)
+        assertTrue(validate(row(source = -1L, url = "/manga/12345")).missingSupportedEntries)
     }
 
     @Test
     fun `backup holding only another source warns about missing MangaDex manga`() {
-        assertTrue(validate(row(source = 12_345L)).missingMangaDexEntries)
+        assertTrue(validate(row(source = 12_345L)).missingSupportedEntries)
     }
 
     private fun validate(vararg rows: BackupManga): BackupFileValidator.Results {
@@ -62,7 +63,7 @@ class BackupFileValidatorTest {
         every { context.contentResolver.openInputStream(uri) } returns
             ByteArrayInputStream(gzipped.toByteArray())
 
-        return BackupFileValidator(mockk(relaxed = true)).validate(context, uri)
+        return runBlocking { BackupFileValidator(mockk(relaxed = true)).validate(context, uri) }
     }
 
     private fun row(source: Long, url: String = "/manga/00000000-0000-4000-8000-000000000001") =

@@ -45,6 +45,8 @@ import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.sources.SourceResolver
 import uy.kohesive.injekt.injectLazy
 
 class BackupCreator(val context: Context) {
@@ -74,19 +76,19 @@ class BackupCreator(val context: Context) {
         var backup: Backup? = null
 
         appDatabase.withTransaction {
-            val databaseManga =
-                getFavoriteManga() +
-                    if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA || isAutoBackup) {
-                        getReadManga()
-                    } else {
-                        emptyList()
-                    }
+            val candidates =
+                candidates(flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA || isAutoBackup)
 
+            val databaseManga =
+                if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0)
+                    candidates.filter(SourceResolver::supportsDexAccount)
+                else candidates
             if (databaseManga.isEmpty()) {
                 throw NoLibraryManga()
             }
 
-            backup = Backup(backupManga(databaseManga, flags), backupCategories())
+            val rows = backupManga(databaseManga, flags)
+            backup = Backup(rows, backupCategories(), BackupSources.export(appDatabase, rows))
         }
 
         var file: UniFile? = null
@@ -287,6 +289,12 @@ class BackupCreator(val context: Context) {
 
         return mangaObject
     }
+
+    private suspend fun candidates(includeRead: Boolean) =
+        getFavoriteManga() + if (includeRead) getReadManga() else emptyList()
+
+    internal suspend fun excludedCount(includeRead: Boolean) =
+        candidates(includeRead).count { !SourceResolver.supportsDexAccount(it) }
 
     internal suspend fun getFavoriteManga(): List<Manga> = mangaRepository.getFavoriteMangaList()
 

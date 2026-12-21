@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.firebase.FirebaseApp
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.jobs.library.RepairInventory
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -85,12 +86,19 @@ internal class AdvancedSettingsScreen(
         return listOf(
             Preference.PreferenceItem.SwitchPreference(
                 pref = preferences.sendCrashReports(),
+                enabled = FirebaseApp.getApps(context).isNotEmpty(),
                 title = stringResource(R.string.send_crash_report),
                 subtitle = stringResource(R.string.helps_fix_bugs),
                 onValueChanged = { enabled ->
                     setCrashlyticsCollectionEnabled(enabled)
                     true
                 },
+            ),
+            Preference.PreferenceItem.SwitchPreference(
+                pref = preferences.sendAnalytics(),
+                title = stringResource(R.string.mi_analytics),
+                subtitle = stringResource(R.string.mi_analytics_summary),
+                enabled = FirebaseApp.getApps(context).isNotEmpty(),
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(R.string.dump_crash_logs),
@@ -377,6 +385,10 @@ internal class AdvancedSettingsScreen(
                 SearchTerm(
                     title = stringResource(R.string.send_crash_report),
                     subtitle = stringResource(R.string.helps_fix_bugs),
+                ),
+                SearchTerm(
+                    title = stringResource(R.string.mi_analytics),
+                    subtitle = stringResource(R.string.mi_analytics_summary),
                 ),
                 SearchTerm(
                     title = stringResource(R.string.dump_crash_logs),

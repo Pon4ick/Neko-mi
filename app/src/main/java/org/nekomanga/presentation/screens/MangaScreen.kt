@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,13 +70,17 @@ import eu.kanade.tachiyomi.util.system.sharedCacheDir
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import java.text.DateFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.nekomanga.R
 import org.nekomanga.constants.MdConstants
+import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.domain.snackbar.SnackbarColor
+import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.components.NekoColors
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.VerticalDivider
@@ -89,12 +94,17 @@ import org.nekomanga.presentation.components.snackbar.showSnackbarEvent
 import org.nekomanga.presentation.components.theme.ThemeColorState
 import org.nekomanga.presentation.components.theme.defaultThemeColorState
 import org.nekomanga.presentation.extensions.surfaceColorAtElevationCustomColor
+import org.nekomanga.presentation.screens.browse.ExtensionSheet
+import org.nekomanga.presentation.screens.browse.ExtensionSourcesSheet
 import org.nekomanga.presentation.screens.manga.ChapterHeader
 import org.nekomanga.presentation.screens.manga.DetailsBottomSheet
 import org.nekomanga.presentation.screens.manga.DetailsBottomSheetScreen
 import org.nekomanga.presentation.screens.manga.MangaChapterListItem
 import org.nekomanga.presentation.screens.manga.MangaDetailsHeader
+import org.nekomanga.presentation.screens.manga.MangaHeaderActions
 import org.nekomanga.presentation.screens.manga.MangaScreenTopBar
+import org.nekomanga.presentation.screens.manga.SourceErrorCard
+import org.nekomanga.presentation.screens.manga.rememberSourceAccess
 import org.nekomanga.presentation.theme.Size
 
 @Composable
@@ -136,6 +146,21 @@ fun MangaScreen(
 
     val screenState by mangaViewModel.mangaDetailScreenState.collectAsStateWithLifecycle()
 
+    val options = remember(context) { SourceOptions(context) }
+    val sourceId = screenState.manga.sourceId
+    val dex = screenState.manga.isDex
+    var sources by rememberSaveable { mutableStateOf(false) }
+    var manage by rememberSaveable { mutableStateOf(false) }
+    if (sources && !screenState.general.firstLoad) {
+        ExtensionSourcesSheet(
+            targetKey = if (dex) MdConstants.name else options.key(sourceId) ?: sourceId.toString(),
+            onClose = { sources = false },
+            managingExtensions = manage,
+            onOpen = { sources = false },
+            onManage = { manage = true },
+        )
+        if (manage) ExtensionSheet { manage = false }
+    }
     MangaScreenWrapper(
         screenState = screenState,
         windowSizeClass = windowSizeClass,
@@ -157,6 +182,9 @@ fun MangaScreen(
             ),
         informationActions =
             InformationActions(
+                sourceName =
+                    if (dex) MdConstants.name else options.name(sourceId) ?: sourceId.toString(),
+                sourceClick = { sources = true },
                 titleLongClick = {
                     mangaViewModel.copiedToClipboard(it)
                     copyToClipboard(context, it, R.string.title)
@@ -232,12 +260,15 @@ fun MangaScreen(
 
                 withUIContext {
                     try {
-                        var url =
-                            mangaViewModel.sourceManager.mangaDex
-                                .mangaDetailsRequest(manga)
-                                .url
-                                .toString()
-                        url = "$url/" + manga.getSlug()
+                        val url =
+                            withContext(Dispatchers.IO) {
+                                if (dex)
+                                    mangaViewModel.sourceManager.mangaDex
+                                        .mangaDetailsRequest(manga)
+                                        .url
+                                        .toString() + "/" + manga.getSlug()
+                                else SourceLinks.share(manga) ?: manga.title
+                            }
                         val intent =
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/*"
@@ -398,6 +429,7 @@ private fun MangaScreenWrapper(
     snackbarHost: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val openSource = rememberSourceAccess(screenState.manga.sourceId)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val themeColorState =
@@ -541,44 +573,67 @@ private fun MangaScreenWrapper(
             )
         },
     ) { contentPadding ->
-        if (isTablet) {
-            SideBySideLayout(
-                incomingContentPadding = contentPadding,
-                isInitialized = isInitialized,
-                screenState = screenState,
-                windowSizeClass = windowSizeClass,
-                themeColorState = themeColorState,
-                chapterActions = chapterActions,
-                informationActions = informationActions,
-                descriptionActions = descriptionActions,
-                onSimilarClick = onSimilarClick,
-                onShareClick = onShareClick,
-                onToggleFavorite = onToggleFavoriteAction,
-                generatePalette = generatePalette,
-                onOpenSheet = ::openSheet,
-                categoryActions = categoryActions,
-                onBookmark = onBookmark,
-                onRead = onRead,
-            )
-        } else {
-            VerticalLayout(
-                incomingContentPadding = contentPadding,
-                isInitialized = isInitialized,
-                screenState = screenState,
-                windowSizeClass = windowSizeClass,
-                themeColorState = themeColorState,
-                chapterActions = chapterActions,
-                informationActions = informationActions,
-                descriptionActions = descriptionActions,
-                onSimilarClick = onSimilarClick,
-                onShareClick = onShareClick,
-                onToggleFavorite = onToggleFavoriteAction,
-                generatePalette = generatePalette,
-                onOpenSheet = ::openSheet,
-                categoryActions = categoryActions,
-                onBookmark = onBookmark,
-                onRead = onRead,
-            )
+        MangaScreenContent(
+            contentPadding,
+            isTablet,
+            themeColorState,
+            header = {
+                MangaDetailsHeader(
+                    mangaDetailScreenState = screenState,
+                    isInitialized = isInitialized,
+                    windowSizeClass = windowSizeClass,
+                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
+                    themeColorState = themeColorState,
+                    generatePalette = generatePalette,
+                    actions =
+                        MangaHeaderActions(
+                            toggleFavorite = onToggleFavoriteAction,
+                            onCategoriesClick = {
+                                openSheet(
+                                    DetailsBottomSheetScreen.CategoriesSheet(
+                                        setCategories = categoryActions.set,
+                                    ),
+                                )
+                            },
+                            onTrackingClick = { openSheet(DetailsBottomSheetScreen.TrackingSheet) },
+                            onArtworkClick = { openSheet(DetailsBottomSheetScreen.ArtworkSheet) },
+                            onSimilarClick = onSimilarClick,
+                            onMergeClick = { openSheet(DetailsBottomSheetScreen.MergeSheet) },
+                            onLinksClick = {
+                                openSheet(DetailsBottomSheetScreen.ExternalLinksSheet)
+                            },
+                            onShareClick = onShareClick,
+                        ),
+                    descriptionActions = descriptionActions,
+                    informationActions = informationActions,
+                    onQuickReadClick = chapterActions.openNext,
+                )
+            },
+        ) {
+            if (isInitialized) {
+                screenState.general.sourceErrorRes?.let { error ->
+                    item(key = "source_error") {
+                        SourceErrorCard(
+                            error,
+                            informationActions.sourceName,
+                            themeColorState,
+                            openSource,
+                            onRefresh,
+                        )
+                    }
+                }
+                chapterList(
+                    chapters =
+                        if (screenState.general.isSearching) screenState.general.searchChapters
+                        else screenState.chapters.activeChapters,
+                    screenState = screenState,
+                    themeColorState = themeColorState,
+                    chapterActions = chapterActions,
+                    onBookmark = onBookmark,
+                    onRead = onRead,
+                    onOpenSheet = ::openSheet,
+                )
+            }
         }
 
         if (screenState.general.removedChapters.isNotEmpty()) {
@@ -632,103 +687,35 @@ private fun LazyListScope.chapterList(
 }
 
 @Composable
-private fun VerticalLayout(
+internal fun MangaScreenContent(
     incomingContentPadding: PaddingValues,
-    isInitialized: Boolean,
-    screenState: MangaConstants.MangaDetailScreenState,
-    windowSizeClass: WindowSizeClass,
+    isTablet: Boolean,
     themeColorState: ThemeColorState,
-    categoryActions: CategoryActions,
-    chapterActions: ChapterActions,
-    informationActions: InformationActions,
-    descriptionActions: DescriptionActions,
-    onSimilarClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    generatePalette: (Drawable) -> Unit,
-    onOpenSheet: (DetailsBottomSheetScreen) -> Unit,
-    onBookmark: (ChapterItem) -> Unit,
-    onRead: (ChapterItem) -> Unit,
+    header: @Composable () -> Unit,
+    chapters: LazyListScope.() -> Unit,
 ) {
-    val contentPadding = PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
-    val listState = rememberLazyListState()
+    if (!isTablet) {
+        val contentPadding = PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
+        val listState = rememberLazyListState()
 
-    VerticalFastScroller(
-        listState = listState,
-        modifier = Modifier.fillMaxSize(),
-        thumbColor = themeColorState.primaryColor,
-        topContentPadding = incomingContentPadding.calculateTopPadding(),
-        bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
-    ) {
-        LazyColumn(
-            state = listState,
+        VerticalFastScroller(
+            listState = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
+            thumbColor = themeColorState.primaryColor,
+            topContentPadding = incomingContentPadding.calculateTopPadding(),
+            bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
         ) {
-            item(key = "header") {
-                MangaDetailsHeader(
-                    mangaDetailScreenState = screenState,
-                    isInitialized = isInitialized,
-                    windowSizeClass = windowSizeClass,
-                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
-                    themeColorState = themeColorState,
-                    generatePalette = generatePalette,
-                    toggleFavorite = onToggleFavorite,
-                    onCategoriesClick = {
-                        onOpenSheet(
-                            DetailsBottomSheetScreen.CategoriesSheet(
-                                setCategories = categoryActions.set,
-                            ),
-                        )
-                    },
-                    onTrackingClick = { onOpenSheet(DetailsBottomSheetScreen.TrackingSheet) },
-                    onArtworkClick = { onOpenSheet(DetailsBottomSheetScreen.ArtworkSheet) },
-                    onSimilarClick = onSimilarClick,
-                    onMergeClick = { onOpenSheet(DetailsBottomSheetScreen.MergeSheet) },
-                    onLinksClick = { onOpenSheet(DetailsBottomSheetScreen.ExternalLinksSheet) },
-                    onShareClick = onShareClick,
-                    descriptionActions = descriptionActions,
-                    informationActions = informationActions,
-                    onQuickReadClick = { chapterActions.openNext() },
-                )
-            }
-            if (isInitialized) {
-                chapterList(
-                    chapters =
-                        if (screenState.general.isSearching) screenState.general.searchChapters
-                        else screenState.chapters.activeChapters,
-                    screenState = screenState,
-                    themeColorState = themeColorState,
-                    chapterActions = chapterActions,
-                    onBookmark = onBookmark,
-                    onRead = onRead,
-                    onOpenSheet = onOpenSheet,
-                )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+            ) {
+                item(key = "header") { header() }
+                chapters()
             }
         }
+        return
     }
-}
-
-@Composable
-private fun SideBySideLayout(
-    incomingContentPadding: PaddingValues,
-    isInitialized: Boolean,
-    screenState: MangaConstants.MangaDetailScreenState,
-    windowSizeClass: WindowSizeClass,
-    themeColorState: ThemeColorState,
-    categoryActions: CategoryActions,
-    chapterActions: ChapterActions,
-    informationActions: InformationActions,
-    descriptionActions: DescriptionActions,
-    onSimilarClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    generatePalette: (Drawable) -> Unit,
-    onOpenSheet: (DetailsBottomSheetScreen) -> Unit,
-    onBookmark: (ChapterItem) -> Unit,
-    onRead: (ChapterItem) -> Unit,
-) {
-
     val detailsContentPadding =
         PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
 
@@ -743,33 +730,7 @@ private fun SideBySideLayout(
             modifier = Modifier.fillMaxWidth(.5f).fillMaxHeight(),
             contentPadding = detailsContentPadding,
         ) {
-            item(key = "header") {
-                MangaDetailsHeader(
-                    mangaDetailScreenState = screenState,
-                    isInitialized = isInitialized,
-                    windowSizeClass = windowSizeClass,
-                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
-                    themeColorState = themeColorState,
-                    generatePalette = generatePalette,
-                    toggleFavorite = onToggleFavorite,
-                    onCategoriesClick = {
-                        onOpenSheet(
-                            DetailsBottomSheetScreen.CategoriesSheet(
-                                setCategories = categoryActions.set,
-                            ),
-                        )
-                    },
-                    onTrackingClick = { onOpenSheet(DetailsBottomSheetScreen.TrackingSheet) },
-                    onArtworkClick = { onOpenSheet(DetailsBottomSheetScreen.ArtworkSheet) },
-                    onSimilarClick = onSimilarClick,
-                    onMergeClick = { onOpenSheet(DetailsBottomSheetScreen.MergeSheet) },
-                    onLinksClick = { onOpenSheet(DetailsBottomSheetScreen.ExternalLinksSheet) },
-                    onShareClick = onShareClick,
-                    descriptionActions = descriptionActions,
-                    informationActions = informationActions,
-                    onQuickReadClick = { chapterActions.openNext() },
-                )
-            }
+            item(key = "header") { header() }
         }
 
         VerticalDivider(Modifier.align(Alignment.TopCenter))
@@ -785,19 +746,7 @@ private fun SideBySideLayout(
             bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
         ) {
             LazyColumn(state = listState, contentPadding = chapterContentPadding) {
-                if (isInitialized) {
-                    chapterList(
-                        chapters =
-                            if (screenState.general.isSearching) screenState.general.searchChapters
-                            else screenState.chapters.activeChapters,
-                        screenState = screenState,
-                        themeColorState = themeColorState,
-                        chapterActions = chapterActions,
-                        onBookmark = onBookmark,
-                        onRead = onRead,
-                        onOpenSheet = onOpenSheet,
-                    )
-                }
+                chapters()
             }
         }
     }
@@ -873,7 +822,7 @@ private fun getButtonThemeColor(buttonColor: Color, isNightMode: Boolean): Color
 }
 
 /** Copy the Device and App info to clipboard */
-private fun copyToClipboard(context: Context, content: String, @StringRes label: Int) {
+internal fun copyToClipboard(context: Context, content: String, @StringRes label: Int) {
     val clipboard = context.getSystemService<ClipboardManager>()!!
     clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(label), content))
 }

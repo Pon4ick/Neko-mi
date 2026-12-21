@@ -94,13 +94,16 @@ import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
+import org.nekomanga.data.extensions.isDex
 import org.nekomanga.domain.library.LibraryPreferences
 import org.nekomanga.domain.library.LibraryPreferences.Companion.DEVICE_CHARGING
 import org.nekomanga.domain.library.LibraryPreferences.Companion.DEVICE_NETWORK_NOT_METERED
 import org.nekomanga.domain.library.ScanlatorFilterOption
+import org.nekomanga.domain.manga.toMangaItem
 import org.nekomanga.domain.network.message
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.ExtensionUpdater
 import org.nekomanga.usecases.library.ShouldUpdateMangaUseCase
 import org.nekomanga.usecases.manga.MangaUseCases
 import uy.kohesive.injekt.Injekt
@@ -359,7 +362,7 @@ class LibraryUpdateJob(private val context: Context, workerParameters: WorkerPar
                     hasDownloads = downloadResults.any { it }
                 }
 
-                updateReadingStatus(mangaToAdd)
+                updateReadingStatus(mangaToAdd.filter { isDex(it.source, it.url) })
 
                 finishUpdates()
             }
@@ -375,6 +378,19 @@ class LibraryUpdateJob(private val context: Context, workerParameters: WorkerPar
 
                     var errorFromMerged = false
 
+                    if (!isDex(manga.source, manga.url)) {
+                        val added = withIOContext {
+                            ExtensionUpdater()
+                                .update(
+                                    manga.toMangaItem(),
+                                    fetchDetails =
+                                        !libraryPreferences.skipMangaMetadataDuringUpdate().get(),
+                                )
+                                .libraryChapters()
+                        }
+                        if (added.isNotEmpty()) sendUpdate(manga.id)
+                        return@runCatching recordUpdates(manga, added, shouldDownload)
+                    }
                     val source = sourceManager.mangaDex
 
                     val holder = withIOContext {
@@ -383,7 +399,7 @@ class LibraryUpdateJob(private val context: Context, workerParameters: WorkerPar
                                 MangaDetailChapterInformation(
                                     null,
                                     emptyList(),
-                                    source.fetchChapterList(manga).getOrThrow {
+                                    source.fetchDexChapterList(manga).getOrThrow {
                                         Exception(it.message())
                                     },
                                 )
@@ -523,39 +539,7 @@ class LibraryUpdateJob(private val context: Context, workerParameters: WorkerPar
                                 errorFromMerged,
                             )
 
-                        if (newChapters.first.isNotEmpty()) {
-                            if (shouldDownload) {
-                                var chaptersToDl = newChapters.first.sortedBy { it.chapter_number }
-
-                                if (manga.filtered_scanlators != null) {
-                                    //  Ignored sources, groups and uploaders
-                                    val toIgnore =
-                                        ChapterUtil.getScanlators(manga.filtered_scanlators)
-                                            .toMutableSet()
-
-                                    // only download scanlators not filtered out
-                                    chaptersToDl = chaptersToDl.filterNot {
-                                        val scanlators = ChapterUtil.getScanlators(it.scanlator)
-
-                                        val scanlatorMatchAll =
-                                            libraryPreferences
-                                                .chapterScanlatorFilterOption()
-                                                .get() == ScanlatorFilterOption.ALL
-                                        ChapterUtil.filterByScanlator(
-                                            scanlators,
-                                            it.uploader ?: "",
-                                            scanlatorMatchAll,
-                                            toIgnore,
-                                        )
-                                    }
-                                }
-
-                                downloadChapters(manga, chaptersToDl)
-                                hasDownloads = true
-                            }
-                            newUpdates[manga] =
-                                newChapters.first.sortedBy { it.chapter_number }.toTypedArray()
-                        }
+                        hasDownloads = recordUpdates(manga, newChapters.first, shouldDownload)
                         if (deleteRemoved && newChapters.second.isNotEmpty()) {
                             val removedChapters =
                                 newChapters.second.filter {
@@ -668,6 +652,34 @@ class LibraryUpdateJob(private val context: Context, workerParameters: WorkerPar
                     return@coroutineScope false
                 }
         }
+
+    private fun recordUpdates(
+        manga: LibraryManga,
+        added: List<Chapter>,
+        shouldDownload: Boolean,
+    ): Boolean {
+        if (added.isEmpty()) return false
+        val sorted = added.sortedBy { it.chapter_number }
+        newUpdates[manga] = sorted.toTypedArray()
+        if (!shouldDownload) return false
+        val ignored = ChapterUtil.getScanlators(manga.filtered_scanlators).toMutableSet()
+        val matchAll =
+            libraryPreferences.chapterScanlatorFilterOption().get() == ScanlatorFilterOption.ALL
+        val downloads =
+            if (manga.filtered_scanlators == null) sorted
+            else
+                sorted.filterNot {
+                    ChapterUtil.filterByScanlator(
+                        ChapterUtil.getScanlators(it.scanlator),
+                        it.uploader ?: "",
+                        matchAll,
+                        ignored,
+                    )
+                }
+        if (downloads.isEmpty()) return false
+        downloadChapters(manga, downloads)
+        return true
+    }
 
     private suspend fun updateMissingChapterCount(manga: LibraryManga) {
         mangaUseCases.updateMangaStatusAndMissingCount(manga)

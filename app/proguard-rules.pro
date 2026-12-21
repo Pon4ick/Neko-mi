@@ -113,3 +113,27 @@
 }
 
 ##---------------End: proguard configuration for kotlinx.serialization  ----------
+-keep class eu.kanade.tachiyomi.source.online.HttpSource { *; }
+-keep interface eu.kanade.tachiyomi.source.Source { *; }
+-keep interface eu.kanade.tachiyomi.source.SourceFactory { *; }
+-keep interface eu.kanade.tachiyomi.source.ConfigurableSource { *; }
+-keep class eu.kanade.tachiyomi.source.ConfigurableSource* { *; }
+-keep class androidx.preference.** { public *; protected *; }
+-keep class eu.kanade.tachiyomi.source.model.* { *; }
+-keep class eu.kanade.tachiyomi.network.HttpException { *; }
+-keep class eu.kanade.tachiyomi.network.RequestsKt { *; }
+-keep class eu.kanade.tachiyomi.network.OkHttpExtensionsKt { *; }
+-keep class eu.kanade.tachiyomi.source.online.ParsedHttpSource { *; }
+-keep class eu.kanade.tachiyomi.source.CatalogueSource** { *; }
+-keep class eu.kanade.tachiyomi.source.ResolvableSource** { *; }
+-keep class eu.kanade.tachiyomi.source.UnmeteredSource { *; }
+-keep class rx.** { *; }
+-keep class eu.kanade.tachiyomi.network.NetworkHelper { public *; }
+-keep class eu.kanade.tachiyomi.network.AndroidCookieJar { *; }
+-keep interface eu.kanade.tachiyomi.network.ProgressListener { *; }
+-keep class eu.kanade.tachiyomi.network.interceptor.** { *; }
+-keep class eu.kanade.tachiyomi.network.NetworkHelper$UncaughtExceptionInterceptor { *; }
+-keep class org.nekomanga.core.network.interceptor.UserAgentInterceptor { *; }
+-keep class tachiyomi.core.network.interceptors.CloudflareInterceptor { *; }
+-keep class okhttp3.brotli.** { *; }
+-keep class okhttp3.zstd.** { *; }

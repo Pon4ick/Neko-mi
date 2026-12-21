@@ -53,6 +53,7 @@ class DownloadCacheTest {
         Dispatchers.setMain(testDispatcher)
 
         provider = mockk(relaxed = true)
+        every { provider.getMangaDirName(any()) } answers { firstArg<Manga>().displayTitle() }
         sourceManager = mockk(relaxed = true)
         storageManager = mockk(relaxed = true)
         mangaRepository = mockk(relaxed = true)

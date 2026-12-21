@@ -38,6 +38,7 @@ import org.nekomanga.presentation.components.InLibraryBadge
 import org.nekomanga.presentation.components.MangaCover
 import org.nekomanga.presentation.components.MangaGridSubtitle
 import org.nekomanga.presentation.components.MangaGridTitle
+import org.nekomanga.presentation.components.SourceBadge
 import org.nekomanga.presentation.theme.Shapes
 import org.nekomanga.presentation.theme.Size
 
@@ -126,8 +127,21 @@ fun BrowseHomePage(
                                 }
                             }
 
-                            if (displayManga.inLibrary) {
-                                InLibraryBadge(shouldOutlineCover)
+                            Column(Modifier.width(coverSize)) {
+                                if (displayManga.inLibrary) InLibraryBadge(shouldOutlineCover)
+                                Box(
+                                    Modifier.align(
+                                        org.nekomanga.presentation.components.LocalBrowseBadges
+                                            .current
+                                            .position,
+                                    ),
+                                ) {
+                                    SourceBadge(
+                                        displayManga,
+                                        shouldOutlineCover,
+                                        (-2).dp,
+                                    )
+                                }
                             }
                         }
                     }
