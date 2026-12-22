@@ -52,6 +52,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
+          disk-size: 4096M
           disable-animations: true
           script: ./gradlew :app:connectedStandardDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.nekomanga.mi.NekoMigrationTest,org.nekomanga.mi.LinkedRoomTest,org.nekomanga.mi.TransferDatabaseTest
 
