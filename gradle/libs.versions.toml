@@ -2,7 +2,7 @@
 aboutlibVersion = "15.3.0"
 cascadeComposeVersion = "2.3.0"
 cascadeVersion = "2.3.0"
-coilVersion = "3.6.3"
+coilVersion = "3.7.0"
 fastAdapterVersion = "5.7.0"
 firebaseBomVersion = "35.3.0"
 firebasePluginVersion = "3.0.8"
@@ -97,7 +97,7 @@ retrofit-scalars = { module = "com.squareup.retrofit2:converter-scalars", versio
 #test libs
 junit = "junit:junit:4.13.2"
 mockk = "io.mockk:mockk:1.14.13"
-kotest-assertions = "io.kotest:kotest-assertions-core-jvm:6.2.7"
+kotest-assertions = "io.kotest:kotest-assertions-core-jvm:6.3.0"
 
 [plugins]
 about-libraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibVersion" }

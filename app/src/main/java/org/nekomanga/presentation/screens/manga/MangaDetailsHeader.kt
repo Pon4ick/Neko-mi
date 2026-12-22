@@ -62,6 +62,7 @@ fun MangaDetailsHeader(
     isLoggedIntoTrackers: Boolean,
     themeColorState: ThemeColorState,
     generatePalette: (Drawable) -> Unit,
+    linkedCount: Int = 0,
     actions: MangaHeaderActions? = null,
     descriptionActions: DescriptionActions,
     informationActions: InformationActions,
@@ -158,7 +159,8 @@ fun MangaDetailsHeader(
                                             mangaDetailScreenState.general.hideButtonText,
                                         isInitialized = mangaDetailScreenState.manga.initialized,
                                         mergedCount =
-                                            if (
+                                            if (!mangaDetailScreenState.manga.isDex) linkedCount
+                                            else if (
                                                 mangaDetailScreenState.manga.isMerged
                                                     is MergeConstants.IsMergedManga.Yes
                                             )

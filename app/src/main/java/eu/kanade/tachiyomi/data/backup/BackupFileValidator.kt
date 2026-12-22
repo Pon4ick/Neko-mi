@@ -9,6 +9,7 @@ import okio.gzip
 import okio.source
 import org.nekomanga.R
 import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.backup.Retention
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -43,10 +44,14 @@ class BackupFileValidator(private val trackManager: TrackManager = Injekt.get())
         val accepted =
             if (backup.miSources.isEmpty()) emptyMap()
             else BackupSources.accepted(backupManager.appDatabase, backup)
+        val pending =
+            if (backup.miRetained.isEmpty()) emptySet()
+            else Retention.pending(backupManager.appDatabase, backup)
         val hasSupportedEntries =
             backup.backupManga.any {
                 backupManager.sourceManager.isMangadexOrUnset(it.source, it.url) ||
-                    (it.source in accepted && it.url.isNotBlank())
+                    (it.source in accepted && it.url.isNotBlank()) ||
+                    (it.source to it.url) in pending
             }
 
         val missingTrackers =

@@ -34,7 +34,7 @@ class GetFormattedBuildTimeUseCaseTest {
     }
 
     @Test
-    fun `given static debug placeholder build time when invoked then returns formatted epoch date`() {
+    fun `given epoch build time when invoked then returns formatted epoch date`() {
         // Given
         val getDateFormatUseCase = mockk<GetDateFormatUseCase>()
         val outputDf = SimpleDateFormat("MMM d, yyyy", Locale.US)
@@ -66,10 +66,8 @@ class GetFormattedBuildTimeUseCaseTest {
 
         // Then
         assertNotEquals(buildTime, result)
-        if (BuildConfig.DEBUG) {
-            assertEquals("1970-01-01T00:00:00.000", buildTime)
-            assertTrue(result.startsWith("Jan 1, 1970 "))
-        }
+        assertNotEquals("1970-01-01T00:00:00.000", buildTime)
+        assertTrue(buildTime.matches(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}""")))
     }
 
     @Test

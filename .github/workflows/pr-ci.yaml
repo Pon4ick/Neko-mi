@@ -4,6 +4,9 @@ on:
   pull_request:
   workflow_call:
 
+permissions:
+  contents: read
+
 concurrency:
   group: compatibility-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -44,10 +47,13 @@ jobs:
       - name: Enable hardware acceleration
         run: sudo chmod 666 /dev/kvm
 
-      - name: Verify Neko migration and source profiles
+      - name: Verify migrations, profiles, linked titles and transfers
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: ./gradlew :app:connectedStandardDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.nekomanga.mi.NekoMigrationTest
+          script: ./gradlew :app:connectedStandardDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.nekomanga.mi.NekoMigrationTest,org.nekomanga.mi.LinkedRoomTest,org.nekomanga.mi.TransferDatabaseTest
+
+      - name: Require compatibility results
+        run: python3 .github/check_candidate.py reports

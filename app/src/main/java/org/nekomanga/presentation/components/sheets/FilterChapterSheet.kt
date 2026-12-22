@@ -42,6 +42,7 @@ fun FilterChapterSheet(
     changeScanlatorFilter: (MangaConstants.ScanlatorOption?) -> Unit,
     changeLanguageFilter: (MangaConstants.LanguageOption?) -> Unit,
     setAsGlobal: (MangaConstants.SetGlobal) -> Unit,
+    linkedSources: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(
         LocalRippleConfiguration provides themeColorState.rippleConfiguration,
@@ -55,7 +56,14 @@ fun FilterChapterSheet(
                 setAsGlobal(MangaConstants.SetGlobal.Filter)
             }
 
-            Scanlator(themeColorState = themeColorState, sourceFilter, true, changeScanlatorFilter)
+            if (linkedSources != null) linkedSources()
+            else
+                Scanlator(
+                    themeColorState = themeColorState,
+                    sourceFilter,
+                    true,
+                    changeScanlatorFilter,
+                )
 
             Scanlator(
                 themeColorState = themeColorState,

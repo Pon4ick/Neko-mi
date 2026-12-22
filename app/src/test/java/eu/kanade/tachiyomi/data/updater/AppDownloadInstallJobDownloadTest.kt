@@ -41,6 +41,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.nekomanga.mi.updates.MiRelease
+import org.nekomanga.mi.updates.PACKAGE
+import org.nekomanga.mi.updates.STABLE
+import org.nekomanga.mi.updates.UpdateArchive
+import org.nekomanga.mi.updates.updateChannel
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektScope
 import uy.kohesive.injekt.api.addSingleton
@@ -71,8 +76,19 @@ class AppDownloadInstallJobDownloadTest {
         Injekt = InjektScope(DefaultRegistrar())
         val network = mockk<NetworkHelper> { every { client } returns sharedClient }
         Injekt.addSingleton(network)
-        Injekt.addSingleton(mockk<PreferencesHelper>(relaxed = true))
-        context = mockk(relaxed = true) { every { externalCacheDir } returns folder.root }
+        val preferences = mockk<PreferencesHelper>(relaxed = true)
+        every { preferences.updateChannel().get() } returns STABLE
+        Injekt.addSingleton(preferences)
+        context = mockk(relaxed = true) { every { cacheDir } returns folder.root }
+        mockkConstructor(AppUpdateChecker::class)
+        coEvery { anyConstructed<AppUpdateChecker>().checkForUpdate(true, false) } answers
+            {
+                AppUpdateResult.NewUpdate(
+                    MiRelease(PACKAGE, STABLE, 1, VERSION, "notes", requireNotNull(server).url, ""),
+                )
+            }
+        mockkObject(UpdateArchive)
+        every { UpdateArchive.valid(any(), any(), any()) } returns true
 
         mockkStatic(PreferenceManager::class)
         every { PreferenceManager.getDefaultSharedPreferences(any()) } returns
@@ -109,7 +125,7 @@ class AppDownloadInstallJobDownloadTest {
                 anyConstructed<AppUpdateNotifier>().onDownloadError(any(), any())
             }
             verify(exactly = 1) { anyConstructed<AppUpdateNotifier>().onDownloadFinished(any()) }
-            assertEquals(APK_SIZE.toLong(), File(folder.root, "update.apk").length())
+            assertEquals(APK_SIZE.toLong(), folder.root.listFiles()!!.single().length())
             assertTrue("the download ended within the call timeout", elapsedMs > CALL_TIMEOUT_MS)
         }
 
@@ -166,7 +182,7 @@ class AppDownloadInstallJobDownloadTest {
             }
             assertTrue(
                 "the stopped job downloaded the whole apk",
-                File(folder.root, "update.apk").length() < APK_SIZE,
+                folder.root.listFiles()!!.isEmpty(),
             )
         }
 
@@ -187,6 +203,17 @@ class AppDownloadInstallJobDownloadTest {
             )
             assertEquals(0, sharedClient.connectionPool.connectionCount())
         }
+
+    @Test
+    fun `invalid archive is removed without installer handoff`() = runBlocking {
+        val server = SlowApkServer(APK_SIZE, 100L).also { server = it }
+        every { UpdateArchive.valid(any(), any(), any()) } returns false
+        every { anyConstructed<AppUpdateNotifier>().onDownloadError(any(), any(), any()) } just runs
+        AppDownloadInstallJob(context, workerParams(server.url)).doWork()
+        verify { anyConstructed<AppUpdateNotifier>().onDownloadError(server.url, VERSION, any()) }
+        verify(exactly = 0) { anyConstructed<AppUpdateNotifier>().onDownloadFinished(any()) }
+        assertTrue(folder.root.listFiles()!!.isEmpty())
+    }
 
     private fun workerParams(url: String) =
         mockk<WorkerParameters>(relaxed = true) {

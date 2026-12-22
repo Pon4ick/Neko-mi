@@ -51,6 +51,7 @@ import org.nekomanga.constants.Constants.SEARCH_DEBOUNCE_MILLIS
 import org.nekomanga.core.preferences.observeAndUpdate
 import org.nekomanga.core.preferences.toggle
 import org.nekomanga.core.security.SecurityPreferences
+import org.nekomanga.data.database.AppDatabase
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
@@ -64,6 +65,8 @@ import org.nekomanga.domain.manga.DisplayManga
 import org.nekomanga.domain.manga.LibraryMangaItem
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.linking.groups
+import org.nekomanga.mi.linking.linkedCards
 import org.nekomanga.mi.sources.ChapterVisibility
 import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.screens.library.filter.FilterBookmarked
@@ -511,7 +514,25 @@ constructor(private val updateLibraryUseCase: UpdateLibraryUseCase = Injekt.get(
     // 3. SORT FLOW: Sorts the items inside each group
     private val sortedMangaFlow =
         combine(
-                groupedMangaFlow,
+                combine(
+                    groupedMangaFlow,
+                    Injekt.get<AppDatabase>().links().observe(),
+                    libraryMangaListFlow,
+                ) { categories, rows, catalog ->
+                    if (rows.isEmpty()) categories
+                    else
+                        withContext(Dispatchers.Default) {
+                            val owners =
+                                rows
+                                    .groups()
+                                    .flatMap { group -> group.members.map { it to group } }
+                                    .toMap()
+                            val titles = catalog.associateBy { it.displayManga.mangaId }
+                            categories.map {
+                                it.copy(libraryItems = it.libraryItems.linkedCards(owners, titles))
+                            }
+                        }
+                },
                 libraryViewFlow,
                 lastReadMangaFlow,
                 lastFetchMangaFlow,

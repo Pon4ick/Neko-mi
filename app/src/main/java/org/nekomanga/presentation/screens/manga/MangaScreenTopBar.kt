@@ -13,6 +13,7 @@ import org.nekomanga.presentation.components.theme.ThemeColorState
 
 @Composable
 fun MangaScreenTopBar(
+    migrate: () -> Unit,
     screenState: MangaConstants.MangaDetailScreenState,
     chapterActions: MangaConstants.ChapterActions,
     themeColorState: ThemeColorState,
@@ -30,6 +31,7 @@ fun MangaScreenTopBar(
         onNavigationIconClicked = onNavigationIconClick,
         actions = {
             MangaDetailsAppBarActions(
+                migrate = migrate,
                 chapterActions = chapterActions,
                 themeColorState = themeColorState,
                 chapters = screenState.chapters.activeChapters,

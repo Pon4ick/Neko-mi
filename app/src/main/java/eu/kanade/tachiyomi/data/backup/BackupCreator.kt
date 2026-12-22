@@ -37,6 +37,7 @@ import okio.gzip
 import okio.sink
 import org.nekomanga.R
 import org.nekomanga.data.database.AppDatabase
+import org.nekomanga.data.database.mapper.toManga
 import org.nekomanga.data.database.repository.CategoryRepository
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.HistoryRepository
@@ -46,6 +47,8 @@ import org.nekomanga.data.database.repository.TrackRepository
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
 import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.backup.Retention
+import org.nekomanga.mi.linking.LinkBackup
 import org.nekomanga.mi.sources.SourceResolver
 import uy.kohesive.injekt.injectLazy
 
@@ -79,16 +82,42 @@ class BackupCreator(val context: Context) {
             val candidates =
                 candidates(flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA || isAutoBackup)
 
+            val compatible = !isAutoBackup && flags and BackupConst.NEKO_ONLY != 0
+            val retained = if (compatible) emptyList() else appDatabase.transfers().retained()
             val databaseManga =
                 if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0)
                     candidates.filter(SourceResolver::supportsDexAccount)
-                else candidates
+                else (candidates + retained.map { it.toManga() }).distinctBy { it.id }
             if (databaseManga.isEmpty()) {
                 throw NoLibraryManga()
             }
 
             val rows = backupManga(databaseManga, flags)
-            backup = Backup(rows, backupCategories(), BackupSources.export(appDatabase, rows))
+            val links =
+                if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0) emptyList()
+                else LinkBackup.export(appDatabase.links().all(), databaseManga)
+            val archives =
+                if (retained.isEmpty()) emptySet()
+                else appDatabase.transfers().archive().map { it.id }.toSet()
+            val markers = retained.map {
+                Retention(
+                    it.source,
+                    it.url,
+                    it.id in archives,
+                    !SourceResolver.isMangaDex(it.source, it.url) &&
+                        appDatabase.sourceBindings().find(it.source) == null,
+                )
+            }
+            val pending = markers.filter { it.unbound }.map { it.source to it.url }.toSet()
+            val bound = rows.filterNot { (it.source to it.url) in pending }
+            backup =
+                Backup(
+                    rows,
+                    backupCategories(),
+                    BackupSources.export(appDatabase, bound),
+                    links,
+                    markers,
+                )
         }
 
         var file: UniFile? = null

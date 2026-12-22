@@ -12,6 +12,7 @@ import org.nekomanga.presentation.components.theme.ThemeColorState
 
 @Composable
 fun MangaDetailsAppBarActions(
+    migrate: () -> Unit,
     chapterActions: MangaConstants.ChapterActions,
     themeColorState: ThemeColorState,
     chapters: List<ChapterItem>,
@@ -23,6 +24,10 @@ fun MangaDetailsAppBarActions(
                 AppBar.OverflowAction(
                     title = UiText.StringResource(R.string.create_manga_folder),
                     onClick = { chapterActions.createMangaFolder() },
+                ),
+                AppBar.OverflowAction(
+                    title = UiText.StringResource(R.string.mi_migrate),
+                    onClick = migrate,
                 ),
                 AppBar.OverflowAction(
                     title = UiText.StringResource(R.string.download),

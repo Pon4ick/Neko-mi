@@ -32,6 +32,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.SharedFlow
 import org.nekomanga.R
 import org.nekomanga.domain.storage.StoragePreferences
+import org.nekomanga.mi.backup.ImportControls
 import org.nekomanga.presentation.components.ButtonGroup
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.dialog.CreateBackupDialog
@@ -216,6 +217,10 @@ internal class DataStorageSettingsScreen(
             title = stringResource(R.string.backup_and_restore),
             preferenceItems =
                 listOf(
+                    Preference.PreferenceItem.CustomPreference(
+                        title = stringResource(R.string.mi_transfers),
+                        content = { ImportControls() },
+                    ),
                     Preference.PreferenceItem.CustomPreference(
                         title = stringResource(R.string.backup),
                         content = {

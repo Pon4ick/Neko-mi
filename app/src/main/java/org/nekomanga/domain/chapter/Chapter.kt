@@ -197,6 +197,7 @@ data class ChapterItem(
     val chapter: SimpleChapter,
     val downloadState: Download.State = Download.State.NOT_DOWNLOADED,
     val downloadProgress: Int = -1,
+    val sourceLabel: String? = null,
 ) {
     val isDownloaded = downloadState == Download.State.DOWNLOADED
 

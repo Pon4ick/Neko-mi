@@ -47,6 +47,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.nekomanga.core.security.SecurityPreferences
+import org.nekomanga.data.database.AppDatabase
 import org.nekomanga.data.database.repository.CategoryRepository
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
@@ -176,6 +177,9 @@ class LibraryViewModelTest {
         val categoryUseCases =
             CategoryUseCases(mockMangaRepository, mockCategoryRepository, libraryPreferences)
 
+        Injekt.addSingleton(
+            mockk<AppDatabase> { every { links().observe() } returns flowOf(emptyList()) },
+        )
         Injekt.addSingleton(libraryPreferences)
         Injekt.addSingleton(securityPreferences)
         Injekt.addSingleton(mangadexPreferences)

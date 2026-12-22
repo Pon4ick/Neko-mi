@@ -44,6 +44,8 @@ import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
 import org.nekomanga.logging.TimberKt
 import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.backup.Retention
+import org.nekomanga.mi.migration.Retained
 import org.nekomanga.mi.storage.SourceBindings
 import uy.kohesive.injekt.injectLazy
 
@@ -116,14 +118,19 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
     private suspend fun performRestore(uri: Uri): Boolean {
         val backup = BackupUtil.decodeBackup(context, uri)
         val accepted = BackupSources.accepted(appDatabase, backup)
+        val pending = Retention.pending(appDatabase, backup)
+        val markers = backup.miRetained.associateBy { it.source to it.url }
         val (supported, skipped) =
             backup.backupManga.partition {
                 sourceManager.isMangadexOrUnset(it.source, it.url) ||
-                    (it.source in accepted && it.url.isNotBlank())
+                    (it.source in accepted && it.url.isNotBlank()) ||
+                    (it.source to it.url) in pending
             }
         val existing =
             mangaRepository.getMangaList().filter {
-                sourceManager.isMangadexOrUnset(it.source, it.url) || it.source in accepted
+                sourceManager.isMangadexOrUnset(it.source, it.url) ||
+                    it.source in accepted ||
+                    (it.source to it.url) in pending
             }
         val dbMangaMap =
             existing
@@ -137,6 +144,7 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
         }
 
         return coroutineScope {
+            val restored = mutableMapOf<Pair<Long, String>, Long>()
             val groups = supported.groupBy { BackupSources.identity(it.source, it.url) }
             skippedTitles = skipped.map { it.title }
             skippedAmount = skipped.size
@@ -171,6 +179,7 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
 
                 // PHASE 2: Transactional Write (DB I/O)
                 val itemsWithCovers = mutableListOf<RestorableItem>()
+                val written = mutableMapOf<Pair<Long, String>, Long>()
                 val bindings =
                     preparedItems.mapNotNull { accepted[it.manga.source] }.distinctBy { it.id }
                 try {
@@ -230,16 +239,29 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
                             val dbTracks = dbTracksMap[mangaId] ?: emptyList()
                             val dbHistories = dbHistoriesMap[mangaId] ?: emptyList() // <-- Add this
 
-                            writeMangaToDb(
-                                item = item,
-                                existingDbManga = existingManga,
-                                dbCategories = dbCategories,
-                                dbChapters = dbChapters,
-                                dbMergeMangaList = dbMergeMangaList,
-                                dbTracks = dbTracks,
-                                dbHistories = dbHistories,
-                            )
+                            val restoredId =
+                                writeMangaToDb(
+                                    item = item,
+                                    existingDbManga = existingManga,
+                                    dbCategories = dbCategories,
+                                    dbChapters = dbChapters,
+                                    dbMergeMangaList = dbMergeMangaList,
+                                    dbTracks = dbTracks,
+                                    dbHistories = dbHistories,
+                                )
 
+                            val key = item.manga.source to item.manga.url
+                            if (restoredId != null)
+                                markers[key]?.let { marker ->
+                                    if (key in pending)
+                                        check(appDatabase.sourceBindings().find(key.first) == null)
+                                    appDatabase
+                                        .transfers()
+                                        .retain(Retained(restoredId, marker.archived))
+                                }
+                            if (restoredId != null && backup.miLinks.isNotEmpty())
+                                written[BackupSources.identity(item.manga.source, item.manga.url)] =
+                                    restoredId
                             if (!item.manga.user_cover.isNullOrBlank()) {
                                 itemsWithCovers.add(item)
                             }
@@ -247,6 +269,7 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
                             updateProgress(item.manga.title)
                         }
                     }
+                    restored.putAll(written)
                     bindings.forEach(SourceBindings::publish)
                 } catch (e: Exception) {
                     TimberKt.e(e) { "Batch transaction failed" }
@@ -267,6 +290,9 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
             }
 
             context.notificationManager.cancel(Notifications.ID_RESTORE_PROGRESS)
+
+            if (backup.miLinks.isNotEmpty())
+                appDatabase.links().restore(backup.miLinks.mapNotNull { it.resolve(restored) })
 
             // Process error lists
             val currentErrors = errors.toList()
@@ -340,7 +366,7 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
         dbMergeMangaList: List<MergeMangaImpl>,
         dbTracks: List<Track>,
         dbHistories: List<History>,
-    ) {
+    ): Long? {
         try {
             val manga = item.manga
 
@@ -364,9 +390,11 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
             )
             restoreHelper.restoreHistoryForManga(item.history, manga, updatedChapters, dbHistories)
             restoreHelper.restoreTrackForManga(manga, item.tracks, dbTracks)
+            return manga.id
         } catch (e: Exception) {
             TimberKt.e(e)
             errors.add("${item.manga.title} - Write Error: ${e.message}")
+            return null
         }
     }
 

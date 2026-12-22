@@ -135,6 +135,19 @@ private fun AboutWrapper(
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val buildLabel =
+        when {
+            BuildConfig.DEBUG -> R.string.mi_debug
+            BuildConfig.IS_PREVIEW -> R.string.mi_preview
+            else -> R.string.mi_stable
+        }
+    val versionSubtitle =
+        stringResource(
+            R.string.mi_installed_version,
+            stringResource(buildLabel),
+            BuildConfig.VERSION_NAME,
+            aboutScreenState.buildTime,
+        )
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
@@ -215,16 +228,7 @@ private fun AboutWrapper(
                         ExpressiveListCard(listCardType = ListCardType.Top) {
                             TextPreferenceWidget(
                                 title = stringResource(R.string.version),
-                                subtitle =
-                                    when {
-                                        BuildConfig.DEBUG -> {
-                                            "Debug ${BuildConfig.COMMIT_SHA} (${aboutScreenState.buildTime})"
-                                        }
-
-                                        else -> {
-                                            "Stable ${BuildConfig.VERSION_NAME} (${aboutScreenState.buildTime})"
-                                        }
-                                    },
+                                subtitle = versionSubtitle,
                                 onPreferenceClick = { onVersionClicked() },
                                 onPreferenceLongClick = { onVersionLongClicked(context) },
                             )
@@ -293,16 +297,7 @@ private fun AboutWrapper(
                     ExpressiveListCard(listCardType = ListCardType.Top) {
                         TextPreferenceWidget(
                             title = stringResource(R.string.version),
-                            subtitle =
-                                when {
-                                    BuildConfig.DEBUG -> {
-                                        "Debug ${BuildConfig.COMMIT_SHA} (${aboutScreenState.buildTime})"
-                                    }
-
-                                    else -> {
-                                        "Stable ${BuildConfig.VERSION_NAME} (${aboutScreenState.buildTime})"
-                                    }
-                                },
+                            subtitle = versionSubtitle,
                             onPreferenceClick = { onVersionClicked() },
                             onPreferenceLongClick = { onVersionLongClicked(context) },
                         )

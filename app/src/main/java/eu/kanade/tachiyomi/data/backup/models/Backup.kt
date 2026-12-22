@@ -5,13 +5,17 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
+import org.nekomanga.mi.backup.Retention
 import org.nekomanga.mi.backup.SourceBackup
+import org.nekomanga.mi.linking.LinkBackup
 
 @Serializable
 data class Backup(
     @ProtoNumber(1) val backupManga: List<BackupManga>,
     @ProtoNumber(2) var backupCategories: List<BackupCategory> = emptyList(),
     @ProtoNumber(10001) val miSources: List<SourceBackup> = emptyList(),
+    @ProtoNumber(10002) val miLinks: List<LinkBackup> = emptyList(),
+    @ProtoNumber(10003) val miRetained: List<Retention> = emptyList(),
 ) {
     companion object {
         val filenameRegex =

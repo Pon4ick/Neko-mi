@@ -190,29 +190,30 @@ fun ButtonBlock(
                             onClick = similarClick,
                         ),
                     )
-                    add(
-                        ActionButtonData(
-                            icon =
-                                when (mergedCount) {
-                                    0 -> Numeric0BoxOutlineIcon
-                                    1 -> Numeric1BoxOutlineIcon
-                                    2 -> Numeric2BoxOutlineIcon
-                                    3 -> Numeric3BoxOutlineIcon
-                                    4 -> Numeric4BoxOutlineIcon
-                                    5 -> Numeric5BoxOutlineIcon
-                                    6 -> Numeric6BoxOutlineIcon
-                                    else -> MergeCheckIcon
-                                },
-                            text =
-                                UiText.StringResource(
-                                    if (mergedCount != 0) R.string.is_merged
-                                    else R.string.is_not_merged,
-                                ),
-                            isChecked = mergedCount != 0,
-                            onClick = mergeClick,
-                        ),
-                    )
                 }
+                add(
+                    ActionButtonData(
+                        icon =
+                            when (mergedCount) {
+                                0 -> Numeric0BoxOutlineIcon
+                                1 -> Numeric1BoxOutlineIcon
+                                2 -> Numeric2BoxOutlineIcon
+                                3 -> Numeric3BoxOutlineIcon
+                                4 -> Numeric4BoxOutlineIcon
+                                5 -> Numeric5BoxOutlineIcon
+                                6 -> Numeric6BoxOutlineIcon
+                                else -> MergeCheckIcon
+                            },
+                        text =
+                            UiText.StringResource(
+                                if (mergedCount != 0) R.string.is_merged
+                                else R.string.is_not_merged,
+                            ),
+                        isChecked = mergedCount != 0,
+                        onClick = mergeClick,
+                    ),
+                )
+
                 if (hasLinks) {
                     add(
                         ActionButtonData(

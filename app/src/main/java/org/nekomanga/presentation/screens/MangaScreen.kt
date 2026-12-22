@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
@@ -72,6 +75,7 @@ import eu.kanade.tachiyomi.util.system.withUIContext
 import java.text.DateFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nekomanga.R
@@ -80,6 +84,11 @@ import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.domain.snackbar.SnackbarColor
+import org.nekomanga.mi.linking.LinkControls
+import org.nekomanga.mi.linking.TitleLinkStore
+import org.nekomanga.mi.linking.byOwner
+import org.nekomanga.mi.linking.rememberLinkedChapters
+import org.nekomanga.mi.migration.MigrationSheet
 import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.components.NekoColors
 import org.nekomanga.presentation.components.UiText
@@ -161,11 +170,45 @@ fun MangaScreen(
         )
         if (manage) ExtensionSheet { manage = false }
     }
+    val linkStore = remember { TitleLinkStore() }
+    val id = mangaViewModel.mangaId
+    val membership =
+        remember(id) { linkStore.observe(id).map { Result.success(it) } }
+            .collectAsStateWithLifecycle(initialValue = null)
+    val linked = membership.value?.getOrNull()
+    var migrating by rememberSaveable(id) { mutableStateOf(false) }
+    if (migrating && membership.value != null)
+        MigrationSheet(id, linkStore, linked) { migrating = false }
+    var editor by rememberSaveable(id) { mutableStateOf(false) }
+    var query by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val linkTheme =
+        rememberThemeColorState(
+            screenState.general.themeBasedOffCovers,
+            screenState.general.vibrantColor,
+        )
+    if (editor && membership.value != null)
+        LinkControls(id, linkStore, linked, linkTheme, { onNavigate(Screens.Manga(it)) }) {
+            editor = false
+        }
+    val combined = linked?.let {
+        rememberLinkedChapters(mangaViewModel, linkStore, it, screenState, query)
+    }
+    val visible = combined?.state ?: screenState
     MangaScreenWrapper(
-        screenState = screenState,
+        themeColorState = linkTheme,
+        migrate = { migrating = true },
+        customSources = { editor = true },
+        linkedCount = linked?.group?.members?.count { it != id } ?: 0,
+        linkedSources = combined?.let { group -> { group.filters(linkTheme) } },
+        failures = combined?.failures.orEmpty(),
+        screenState = visible,
+        headerState = linked?.display(visible) ?: visible,
         windowSizeClass = windowSizeClass,
-        onRefresh = mangaViewModel::onRefresh,
-        onSearch = mangaViewModel::onSearch,
+        onRefresh = combined?.refresh ?: { mangaViewModel.onRefresh() },
+        onSearch = {
+            query = it
+            mangaViewModel.onSearch(it)
+        },
         updateSnackbarColor = mangaViewModel::updateSnackbarColor,
         snackbarHost = {
             NekoSnackbarHost(
@@ -325,13 +368,21 @@ fun MangaScreen(
             ChapterFilterActions(
                 changeSort = mangaViewModel::changeSortOption,
                 changeFilter = mangaViewModel::changeFilterOption,
-                changeScanlator = mangaViewModel::changeScanlatorOption,
+                changeScanlator =
+                    if (linked == null) mangaViewModel::changeScanlatorOption
+                    else
+                        { option ->
+                            mangaViewModel.changeLinkedScanlator(linked.titles.getValue(id), option)
+                        },
                 changeLanguage = mangaViewModel::changeLanguageOption,
                 setAsGlobal = mangaViewModel::setGlobalOption,
             ),
         chapterActions =
             ChapterActions(
-                mark = mangaViewModel::markChapters,
+                mark = { items, action ->
+                    if (combined == null) mangaViewModel.markChapters(items, action)
+                    else items.byOwner().forEach { mangaViewModel.markChapters(it, action) }
+                },
                 download = { chapterItems, downloadAction ->
                     if (
                         chapterItems.size == 1 &&
@@ -343,49 +394,59 @@ fun MangaScreen(
                             "${chapterItems[0].chapter.scanlator} not supported, try WebView",
                         )
                     } else {
-                        mangaViewModel.downloadChapters(chapterItems, downloadAction)
+                        if (combined != null)
+                            combined.download(mangaViewModel, chapterItems, downloadAction)
+                        else mangaViewModel.downloadChapters(chapterItems, downloadAction)
                     }
                 },
                 delete = mangaViewModel::deleteChapters,
                 clearRemoved = mangaViewModel::clearRemovedChapters,
                 openNext = {
-                    mangaViewModel.mangaDetailScreenState.value.chapters.nextUnreadChapter
-                        .simpleChapter
-                        ?.let { simpleChapter ->
-                            val chapter = simpleChapter.toDbChapter()
-                            val manga = mangaViewModel.getManga()
-                            if (
-                                chapter.scanlator != null &&
-                                    MdConstants.UnsupportedOfficialGroupList.contains(
-                                        chapter.scanlator,
-                                    )
-                            ) {
-                                context.toast("${chapter.scanlator} not supported, try WebView")
-                            } else if (
-                                !chapter.isAvailable(mangaViewModel.downloadManager, manga)
-                            ) {
-                                context.toast("Chapter is not available")
-                            } else {
-                                context.startActivity(
-                                    ReaderActivity.newIntent(context, manga, chapter),
+                    visible.chapters.nextUnreadChapter.simpleChapter?.let { simpleChapter ->
+                        val chapter = simpleChapter.toDbChapter()
+                        val manga =
+                            if (linked == null) mangaViewModel.getManga()
+                            else linked.titles[simpleChapter.mangaId] ?: return@let
+                        if (
+                            chapter.scanlator != null &&
+                                MdConstants.UnsupportedOfficialGroupList.contains(
+                                    chapter.scanlator,
                                 )
-                            }
+                        ) {
+                            context.toast("${chapter.scanlator} not supported, try WebView")
+                        } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
+                            context.toast("Chapter is not available")
+                        } else {
+                            context.startActivity(
+                                ReaderActivity.newIntent(context, manga, chapter),
+                            )
                         }
-                },
-                open = { chapterItem ->
-                    val chapter = chapterItem.chapter.toDbChapter()
-                    val manga = mangaViewModel.getManga()
-                    if (
-                        chapter.scanlator != null &&
-                            MdConstants.UnsupportedOfficialGroupList.contains(chapter.scanlator)
-                    ) {
-                        context.toast("${chapter.scanlator} not supported, try WebView")
-                    } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
-                        context.toast("Chapter is not available")
-                    } else {
-                        context.startActivity(ReaderActivity.newIntent(context, manga, chapter))
                     }
                 },
+                open = open@{ chapterItem ->
+                        val chapter = chapterItem.chapter.toDbChapter()
+                        val manga =
+                            if (linked == null) mangaViewModel.getManga()
+                            else linked.titles[chapterItem.chapter.mangaId] ?: return@open
+                        if (
+                            linked != null &&
+                                chapterItem.chapter.isUnavailable &&
+                                !chapterItem.isDownloaded
+                        ) {
+                            context.toast(R.string.mi_link_unavailable)
+                            return@open
+                        }
+                        if (
+                            chapter.scanlator != null &&
+                                MdConstants.UnsupportedOfficialGroupList.contains(chapter.scanlator)
+                        ) {
+                            context.toast("${chapter.scanlator} not supported, try WebView")
+                        } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
+                            context.toast("Chapter is not available")
+                        } else {
+                            context.startActivity(ReaderActivity.newIntent(context, manga, chapter))
+                        }
+                    },
                 blockScanlator = mangaViewModel::blockScanlator,
                 openComment = { chapterId -> mangaViewModel.openComment(context, chapterId) },
                 createMangaFolder = mangaViewModel::createMangaFolder,
@@ -393,11 +454,17 @@ fun MangaScreen(
                     if (chapterItem.chapter.isUnavailable) {
                         context.toast("Chapter is not available")
                     } else {
-                        val url = mangaViewModel.getChapterUrl(chapterItem.chapter)
+                        val url =
+                            mangaViewModel.getChapterUrl(
+                                chapterItem.chapter,
+                                linked?.titles?.get(chapterItem.chapter.mangaId),
+                            )
                         openWebView(url, chapterItem.chapter.name)
                     }
                 },
-                markPrevious = mangaViewModel::markPreviousChapters,
+                markPrevious = { item, read ->
+                    mangaViewModel.markPreviousChapters(item, read, combined?.shown)
+                },
             ),
         openWebView = openWebView,
         onBackPressed = onBackPressed,
@@ -406,6 +473,13 @@ fun MangaScreen(
 
 @Composable
 private fun MangaScreenWrapper(
+    themeColorState: ThemeColorState,
+    migrate: () -> Unit,
+    customSources: () -> Unit,
+    linkedCount: Int,
+    linkedSources: (@Composable () -> Unit)?,
+    failures: String,
+    headerState: MangaConstants.MangaDetailScreenState,
     screenState: MangaConstants.MangaDetailScreenState,
     windowSizeClass: WindowSizeClass,
     onRefresh: () -> Unit,
@@ -431,12 +505,6 @@ private fun MangaScreenWrapper(
     val scope = rememberCoroutineScope()
     val openSource = rememberSourceAccess(screenState.manga.sourceId)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    val themeColorState =
-        rememberThemeColorState(
-            themeBasedOffCovers = screenState.general.themeBasedOffCovers,
-            vibrantColor = screenState.general.vibrantColor,
-        )
 
     LaunchedEffect(themeColorState) {
         updateSnackbarColor(
@@ -466,6 +534,11 @@ private fun MangaScreenWrapper(
             sheetState = sheetState,
             content = {
                 DetailsBottomSheet(
+                    customSources = {
+                        currentBottomSheet = null
+                        customSources()
+                    },
+                    linkedSources = linkedSources,
                     currentScreen = currentBottomSheet!!,
                     themeColorState = themeColorState,
                     mangaDetailScreenState = screenState,
@@ -527,7 +600,7 @@ private fun MangaScreenWrapper(
     }
 
     val refreshState =
-        remember(screenState.general.isRefreshing, themeColorState) {
+        remember(screenState.general.isRefreshing, themeColorState, onRefresh) {
             RefreshState(
                 enabled = true,
                 isRefreshing = screenState.general.isRefreshing,
@@ -564,6 +637,7 @@ private fun MangaScreenWrapper(
         snackbarHost = snackbarHost,
         topBar = {
             MangaScreenTopBar(
+                migrate = migrate,
                 screenState = screenState,
                 chapterActions = chapterActions,
                 themeColorState = themeColorState,
@@ -579,7 +653,8 @@ private fun MangaScreenWrapper(
             themeColorState,
             header = {
                 MangaDetailsHeader(
-                    mangaDetailScreenState = screenState,
+                    mangaDetailScreenState = headerState,
+                    linkedCount = linkedCount,
                     isInitialized = isInitialized,
                     windowSizeClass = windowSizeClass,
                     isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
@@ -598,7 +673,11 @@ private fun MangaScreenWrapper(
                             onTrackingClick = { openSheet(DetailsBottomSheetScreen.TrackingSheet) },
                             onArtworkClick = { openSheet(DetailsBottomSheetScreen.ArtworkSheet) },
                             onSimilarClick = onSimilarClick,
-                            onMergeClick = { openSheet(DetailsBottomSheetScreen.MergeSheet) },
+                            onMergeClick = {
+                                if (screenState.manga.isDex)
+                                    openSheet(DetailsBottomSheetScreen.MergeSheet)
+                                else customSources()
+                            },
                             onLinksClick = {
                                 openSheet(DetailsBottomSheetScreen.ExternalLinksSheet)
                             },
@@ -611,6 +690,12 @@ private fun MangaScreenWrapper(
             },
         ) {
             if (isInitialized) {
+                if (failures.isNotEmpty())
+                    item(key = "mi_errors") {
+                        TextButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.mi_link_failed, failures))
+                        }
+                    }
                 screenState.general.sourceErrorRes?.let { error ->
                     item(key = "source_error") {
                         SourceErrorCard(

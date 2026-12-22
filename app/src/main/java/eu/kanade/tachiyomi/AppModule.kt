@@ -85,6 +85,8 @@ import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.domain.storage.StoragePreferences
 import org.nekomanga.domain.track.store.DelayedTrackingStore
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.linking.LinkMigration
+import org.nekomanga.mi.migration.TransferMigration
 import org.nekomanga.mi.sources.ChapterVisibility
 import org.nekomanga.mi.storage.SourceBindings
 import org.nekomanga.presentation.screens.similar.SimilarRepo
@@ -119,7 +121,12 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory {
             Room.databaseBuilder(app, AppDatabase::class.java, AppDatabase.DATABASE_NAME)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(DatabaseMigrations.MIGRATION_45_46, SourceBindings.migration)
+                .addMigrations(
+                    DatabaseMigrations.MIGRATION_45_46,
+                    SourceBindings.migration,
+                    LinkMigration,
+                    TransferMigration,
+                )
                 .addCallback(
                     SourceBindings.Import(app.getSharedPreferences("extension_sources", 0)),
                 )

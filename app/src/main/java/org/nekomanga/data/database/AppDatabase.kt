@@ -32,6 +32,10 @@ import org.nekomanga.data.database.entity.TrackEntity
 import org.nekomanga.data.database.entity.UploaderEntity
 import org.nekomanga.data.database.utils.FollowStatusConverter
 import org.nekomanga.data.database.utils.MergeTypeConverter
+import org.nekomanga.mi.linking.LinkDao
+import org.nekomanga.mi.linking.LinkRow
+import org.nekomanga.mi.migration.Retained
+import org.nekomanga.mi.migration.TransferDao
 import org.nekomanga.mi.storage.SourceBinding
 import org.nekomanga.mi.storage.SourceBindingDao
 
@@ -52,12 +56,18 @@ import org.nekomanga.mi.storage.SourceBindingDao
             UploaderEntity::class,
             MergeMangaEntity::class,
             SourceBinding::class,
+            LinkRow::class,
+            Retained::class,
         ],
-    version = 47,
+    version = 49,
     exportSchema = true,
 )
 @TypeConverters(MergeTypeConverter::class, FollowStatusConverter::class)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun transfers(): TransferDao
+
+    abstract fun links(): LinkDao
+
     abstract fun sourceBindings(): SourceBindingDao
 
     abstract fun artworkDao(): ArtworkDao

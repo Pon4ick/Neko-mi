@@ -1,11 +1,10 @@
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.VariantOutputConfiguration.OutputType
-import java.io.File
-import org.gradle.api.tasks.InputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.process.CommandLineArgumentProvider
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
@@ -24,6 +23,13 @@ plugins {
 if (file("google-services.json").isFile) {
     apply(mapOf("plugin" to "com.google.gms.google-services"))
     apply(mapOf("plugin" to "com.google.firebase.crashlytics"))
+}
+
+// Evaluate once per build, including when Gradle reuses the configuration cache.
+abstract class BuildTimestamp : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String =
+        LocalDateTime.now(ZoneOffset.UTC)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.ROOT))
 }
 
 class RoomSchemaArgProvider(
@@ -47,8 +53,8 @@ android {
         minSdk = AndroidConfig.minSdkVersion
         targetSdk = AndroidConfig.targetSdkVersion
         applicationId = "org.nekomanga.nekomi"
-        versionCode = 380801
-        versionName = "3.8.8.1"
+        versionCode = 380901
+        versionName = "3.8.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
 
@@ -69,7 +75,6 @@ android {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "COMMIT_COUNT", "\"0\"")
             buildConfigField("String", "COMMIT_SHA", "\"debug\"")
-            buildConfigField("String", "BUILD_TIME", "\"1970-01-01T00:00:00.000\"")
             buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
             manifestPlaceholders["mangadexAuthRedirectUri"] = "mangadex-auth-debug"
             proguardFiles("proguard-android-optimize.txt", "proguard-rules.pro")
@@ -110,6 +115,18 @@ ksp {
 }
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
+    val timestamp = providers.of(BuildTimestamp::class) {}
+    val preview = providers.gradleProperty("miPreview").orElse("false").get().toBooleanStrict()
+    onVariants { variant ->
+        variant.buildConfigFields?.put(
+            "BUILD_TIME",
+            timestamp.map { time -> BuildConfigField("String", "\"$time\"", null) },
+        )
+        variant.buildConfigFields?.put(
+            "IS_PREVIEW",
+            BuildConfigField("boolean", variant.buildType == "release" && preview, null),
+        )
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs
             .filter { it.outputType == OutputType.ONE_OF_MANY }
@@ -118,7 +135,6 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
     onVariants(selector().withBuildType("release")) { variant ->
         val commitCountProvider = providers.of(GitCommitCount::class) {}
         val gitShaProvider = providers.of(GitSha::class) {}
-        val buildTimeProvider = providers.provider { getBuildTime() }
 
         variant.buildConfigFields?.put(
             "COMMIT_COUNT",
@@ -127,10 +143,6 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
         variant.buildConfigFields?.put(
             "COMMIT_SHA",
             gitShaProvider.map { sha -> BuildConfigField("String", "\"$sha\"", null) },
-        )
-        variant.buildConfigFields?.put(
-            "BUILD_TIME",
-            buildTimeProvider.map { time -> BuildConfigField("String", "\"$time\"", null) },
         )
     }
 }

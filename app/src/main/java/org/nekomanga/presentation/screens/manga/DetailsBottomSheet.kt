@@ -64,6 +64,8 @@ fun DetailsBottomSheet(
     mergeActions: MangaConstants.MergeActions,
     chapterFilterActions: MangaConstants.ChapterFilterActions,
     onNavigate: (DetailsBottomSheetScreen?) -> Unit,
+    customSources: (() -> Unit)? = null,
+    linkedSources: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     when (currentScreen) {
@@ -200,6 +202,7 @@ fun DetailsBottomSheet(
         }
         is DetailsBottomSheetScreen.MergeSheet -> {
             MergeSheet(
+                customSources = customSources,
                 themeColorState = themeColorState,
                 isMergedManga = mangaDetailScreenState.manga.isMerged,
                 title = mangaDetailScreenState.manga.currentTitle,
@@ -256,6 +259,7 @@ fun DetailsBottomSheet(
         }
         is DetailsBottomSheetScreen.FilterChapterSheet -> {
             FilterChapterSheet(
+                linkedSources = linkedSources,
                 themeColorState = themeColorState,
                 sortFilter = mangaDetailScreenState.chapters.chapterSortFilter,
                 changeSort = chapterFilterActions.changeSort,

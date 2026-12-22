@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.nekomanga.data.database.migration.DatabaseMigrations
+import org.nekomanga.mi.linking.LinkMigration
 import org.nekomanga.mi.sources.SourceProfiles
 import org.nekomanga.mi.storage.SourceBindings
 
@@ -86,6 +87,13 @@ class NekoMigrationTest {
             val db = helper.writableDatabase
             DatabaseMigrations.MIGRATION_45_46.migrate(db)
             SourceBindings.migration.migrate(db)
+            LinkMigration.migrate(db)
+            db.execSQL("INSERT INTO mi_links VALUES (7,'group',1,0,1),(8,'group',0,1,0)")
+            db.query("SELECT member FROM mi_links WHERE artwork=1").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(8L, it.getLong(0))
+            }
+            db.execSQL("DELETE FROM mi_links")
             val prefs = context.getSharedPreferences("migration_test_only", 0)
             val key = "org.example:${"a".repeat(64)}:77"
             prefs

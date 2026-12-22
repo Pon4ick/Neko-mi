@@ -6,14 +6,14 @@ import android.os.Build
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.util.system.withIOContext
-import io.github.g00fy2.versioncompare.Version
 import java.util.Date
 import java.util.concurrent.TimeUnit
-import kotlinx.serialization.json.Json
 import org.nekomanga.BuildConfig
-import org.nekomanga.core.network.GET
-import tachiyomi.core.network.await
-import tachiyomi.core.network.parseAs
+import org.nekomanga.R
+import org.nekomanga.mi.updates.PACKAGE
+import org.nekomanga.mi.updates.UpdateFailure
+import org.nekomanga.mi.updates.UpdateFeed
+import org.nekomanga.mi.updates.updateChannel
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -22,7 +22,6 @@ class AppUpdateChecker {
 
     private val networkService: NetworkHelper by injectLazy()
     private val preferences: PreferencesHelper by injectLazy()
-    private val json: Json by injectLazy()
 
     private val context: Context by lazy { Injekt.get<Application>().applicationContext }
 
@@ -30,7 +29,10 @@ class AppUpdateChecker {
         isUserPrompt: Boolean = false,
         doExtrasAfterNewUpdate: Boolean = true,
     ): AppUpdateResult {
-        if (!BuildConfig.INCLUDE_UPDATER) return AppUpdateResult.NoNewUpdate
+        if (!BuildConfig.INCLUDE_UPDATER || BuildConfig.APPLICATION_ID != PACKAGE)
+            return AppUpdateResult.CantCheckForUpdate(
+                context.getString(R.string.mi_updates_disabled),
+            )
         // Limit checks to once a day at most
         if (
             !isUserPrompt &&
@@ -40,23 +42,22 @@ class AppUpdateChecker {
         }
 
         return withIOContext {
-            val result =
-                with(json) {
-                    networkService.client
-                        .newCall(GET(LATEST_RELEASE_URL))
-                        .await()
-                        .parseAs<GithubRelease>()
-                        .let {
-                            preferences.lastAppCheck().set(Date().time)
-
-                            // Check if latest version is different from current version
-                            if (Version(it.version).isHigherThan(BuildConfig.VERSION_NAME)) {
-                                AppUpdateResult.NewUpdate(it)
-                            } else {
-                                AppUpdateResult.NoNewUpdate
-                            }
-                        }
+            val channel = preferences.updateChannel().get()
+            val release =
+                try {
+                    UpdateFeed.latest(networkService.client, channel, BuildConfig.VERSION_CODE)
+                } catch (failure: UpdateFailure) {
+                    return@withIOContext AppUpdateResult.CantCheckForUpdate(
+                        context.getString(failure.messageId),
+                    )
                 }
+            if (channel != preferences.updateChannel().get())
+                return@withIOContext AppUpdateResult.CantCheckForUpdate(
+                    context.getString(R.string.mi_updates_changed),
+                )
+            preferences.lastAppCheck().set(Date().time)
+            val result =
+                release?.let { AppUpdateResult.NewUpdate(it) } ?: AppUpdateResult.NoNewUpdate
             if (doExtrasAfterNewUpdate && result is AppUpdateResult.NewUpdate) {
                 if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -88,7 +89,6 @@ const val GITHUB_REPO: String = "Pon4ick/Neko-mi"
 
 const val REPO_URL = "https://github.com/$GITHUB_REPO"
 
-const val LATEST_RELEASE_URL = "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
 const val RELEASE_URL = "https://github.com/$GITHUB_REPO/releases/tag/${BuildConfig.VERSION_NAME}"
 
 const val LATEST_COMMIT_URL = "https://github.com/$GITHUB_REPO/commits/main"

@@ -131,6 +131,7 @@ import org.nekomanga.domain.track.TrackServiceItem
 import org.nekomanga.domain.track.toTrackItem
 import org.nekomanga.domain.track.toTrackServiceItem
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.linking.withScanlatorChange
 import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.components.UiText
@@ -229,6 +230,20 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
 
     private val chapterAccess = MutableStateFlow<ChapterAccess?>(null)
     private val _mangaFilterState = MutableStateFlow<MangaFilterState?>(null)
+
+    // A linked-only scanlator can change without changing any chapter of the open title.
+    internal val linkedScanlators = _mangaFilterState.map { it?.scanlators }.distinctUntilChanged()
+
+    internal fun changeLinkedScanlator(owner: Manga, option: MangaConstants.ScanlatorOption?) {
+        _mangaFilterState.update { current ->
+            val state = current ?: MangaFilterState()
+            val disabled =
+                state.scanlators ?: ChapterUtil.getScanlators(owner.filtered_scanlators).toSet()
+            state.copy(scanlators = disabled.withScanlatorChange(option))
+        }
+        _persistFilterChannel.trySend(Unit)
+    }
+
     private val _activeTrackingDialog = MutableStateFlow<TrackingDialogUiState?>(null)
     private val _selectedArtworkId = MutableStateFlow<String?>(null)
 
@@ -972,10 +987,16 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         canUndo: Boolean = false,
     ) {
         launchConfirmed {
-            val dbManga = mangaRepository.getMangaById(mangaId)!!
+            val owner = chapterItems.firstOrNull()?.chapter?.mangaId ?: mangaId
+            if (chapterItems.any { it.chapter.mangaId != owner }) return@launchConfirmed
+            val dbManga = mangaRepository.getMangaById(owner) ?: return@launchConfirmed
             if (chapterItems.isNotEmpty()) {
                 val delete: suspend () -> Unit = {
-                    if (isEverything) {
+                    if (
+                        isEverything &&
+                            owner == mangaId &&
+                            chapterItems.none { it.sourceLabel != null }
+                    ) {
                         downloadManager.deleteManga(dbManga)
                     } else {
                         downloadManager.deleteChapters(
@@ -1019,18 +1040,23 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         viewModelScope.launchIO { downloadManager.createMangaFolder(getManga()) }
     }
 
-    fun markPreviousChapters(chapterItem: ChapterItem, read: Boolean) {
+    fun markPreviousChapters(
+        chapterItem: ChapterItem,
+        read: Boolean,
+        linked: List<ChapterItem>? = null,
+    ) {
         val chapterList =
-            if (mangaDetailScreenState.value.general.isSearching) {
-                mangaDetailScreenState.value.general.searchChapters
-            } else {
-                mangaDetailScreenState.value.chapters.activeChapters
-            }
+            linked?.filter { it.chapter.mangaId == chapterItem.chapter.mangaId }
+                ?: if (mangaDetailScreenState.value.general.isSearching) {
+                    mangaDetailScreenState.value.general.searchChapters
+                } else {
+                    mangaDetailScreenState.value.chapters.activeChapters
+                }
 
         val result = chapterUseCases.markPreviousChapters(chapterItem, chapterList, read)
         if (result != null) {
             val (chaptersToMark, action) = result
-            markChapters(chaptersToMark, action)
+            markChapters(chaptersToMark, action, owner = chapterItem.chapter.mangaId)
         }
     }
 
@@ -1038,15 +1064,20 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         chapterItems: List<ChapterItem>,
         markAction: ChapterMarkActions,
         skipSync: Boolean = false,
+        owner: Long = chapterItems.firstOrNull()?.chapter?.mangaId ?: mangaId,
     ) {
         viewModelScope.launchIO {
-            val manga = mangaRepository.getMangaById(mangaId) ?: return@launchIO
+            if (chapterItems.any { it.chapter.mangaId != owner }) return@launchIO
+            val manga = mangaRepository.getMangaById(owner) ?: return@launchIO
             val updatedChapterList =
                 if (
                     markAction is ChapterMarkActions.PreviousRead ||
                         markAction is ChapterMarkActions.PreviousUnread
                 ) {
-                    when (manga.sortDescending(mangaDetailsPreferences)) {
+                    val ordering =
+                        if (owner == mangaId) manga
+                        else mangaRepository.getMangaById(mangaId) ?: return@launchIO
+                    when (ordering.sortDescending(mangaDetailsPreferences)) {
                         true -> chapterItems
                         false ->
                             (markAction as? ChapterMarkActions.PreviousRead)?.altChapters
@@ -1077,8 +1108,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                         // dont delete bookmarked chapters
                         deleteChapters(
                             updatedChapterList.mapNotNull {
-                                if (it.chapter.canDeleteChapter()) ChapterItem(chapter = it.chapter)
-                                else null
+                                if (it.chapter.canDeleteChapter()) it else null
                             },
                             updatedChapterList.size ==
                                 mangaDetailScreenState.value.chapters.allChapters.size,
@@ -1092,7 +1122,7 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                                 .runCatching {
                                     updateTrackChapterMarkedAsRead(
                                         it.chapter.toDbChapter(),
-                                        mangaId,
+                                        owner,
                                     )
                                 }
                                 .onFailure {
@@ -1147,7 +1177,9 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
     /** Delete the list of chapters */
     fun downloadChapters(chapterItems: List<ChapterItem>, downloadAction: DownloadAction) {
         viewModelScope.launchIO {
-            val dbManga = mangaRepository.getMangaById(mangaId)!!
+            val owner = chapterItems.firstOrNull()?.chapter?.mangaId ?: mangaId
+            if (chapterItems.any { it.chapter.mangaId != owner }) return@launchIO
+            val dbManga = mangaRepository.getMangaById(owner) ?: return@launchIO
             val allChapterSize = mangaDetailScreenState.value.chapters.allChapters.size
             when (downloadAction) {
                 is DownloadAction.ImmediateDownload -> {
@@ -1519,6 +1551,52 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
                     matchesGlobalDefaults = matchesDefaults,
                 )
         }
+    }
+
+    internal fun linkedChapters(
+        owner: Manga,
+        items: List<ChapterItem>,
+        state: MangaConstants.MangaScreenChapterState,
+    ): MangaConstants.MangaScreenChapterState {
+        val effective = owner.toMangaItem().toManga()
+        _mangaFilterState.value?.applyToManga(effective, mangaDetailsPreferences)
+        val groups = mangaDexPreferences.blockedGroups().get()
+        val uploaders = mangaDexPreferences.blockedUploaders().get()
+        val allowed =
+            if (groups.isEmpty() && uploaders.isEmpty()) items
+            else
+                items.filter {
+                    chapterUseCases.validateChapterNotBlocked(
+                        it.chapter.scanlatorList(),
+                        it.chapter.uploader,
+                        groups,
+                        uploaders,
+                    )
+                }
+        val active = chapterSort.getChaptersSorted(effective, allowed)
+        val data = effective.toMangaItem()
+        val translators =
+            allowed.flatMap { ChapterUtil.getScanlators(it.chapter.scanlator) }.toSet() -
+                SourceManager.mergeSourceNames.toSet()
+        return state.copy(
+            activeChapters = active,
+            allChapters = allowed,
+            nextUnreadChapter =
+                getNextUnread(
+                    data,
+                    active.filterNot { it.chapter.isUnavailable && !it.isDownloaded },
+                ),
+            chapterScanlatorFilter =
+                getChapterScanlatorFilter(
+                    data,
+                    translators + state.chapterScanlatorFilter.scanlators.map { it.name },
+                ),
+            chapterLanguageFilter =
+                getChapterLanguageFilter(
+                    data,
+                    allowed.flatMap { ChapterUtil.getLanguages(it.chapter.language) }.toSet(),
+                ),
+        )
     }
 
     private fun getNextUnread(
@@ -2425,10 +2503,10 @@ class MangaViewModel(val mangaId: Long) : ViewModel() {
         return runBlocking { mangaRepository.getMangaById(mangaId)!! }
     }
 
-    fun getChapterUrl(chapter: SimpleChapter): String {
+    fun getChapterUrl(chapter: SimpleChapter, owner: Manga? = null): String {
         val state = mangaDetailScreenState.value.manga
-        if (!state.isDex)
-            return (ExtensionTitles.resolve(state.sourceId) as? HttpSource)
+        if (!(owner?.let { isDex(it.source, it.url) } ?: state.isDex))
+            return (ExtensionTitles.resolve(owner?.source ?: state.sourceId) as? HttpSource)
                 ?.getChapterUrl(chapter)
                 .orEmpty()
         return chapter.getHttpSource(sourceManager).getChapterUrl(chapter)
