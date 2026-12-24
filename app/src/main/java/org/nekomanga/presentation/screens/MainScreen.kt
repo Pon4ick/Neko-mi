@@ -31,6 +31,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.source.latest.DisplayViewModel
 import eu.kanade.tachiyomi.ui.source.latest.toSerializable
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.BookmarksScreen
 import org.nekomanga.presentation.components.AppBar
 import org.nekomanga.presentation.screens.about.AboutViewModel
 import org.nekomanga.presentation.screens.browse.BrowseViewModel
@@ -200,7 +201,9 @@ fun MainScreen(
                         }
                         entry<Screens.Browse> { screen ->
                             val browseViewModel: BrowseViewModel = viewModel()
-                            if (screen.title != null) {
+                            if (screen.sourceKey != null) {
+                                browseViewModel.initCatalog(screen.sourceKey)
+                            } else if (screen.title != null) {
                                 browseViewModel.initSearch(screen.title)
                             }
                             BrowseScreen(
@@ -277,6 +280,9 @@ fun MainScreen(
                                 onBackPressed = { goBack(screen) },
                                 deepLink = screen.deepLink,
                             )
+                        }
+                        entry<Screens.Bookmarks> { screen ->
+                            BookmarksScreen(screen.owner) { goBack(screen) }
                         }
                         entry<Screens.Stats> { screen ->
                             val statsViewModel: StatsViewModel = viewModel()
@@ -372,6 +378,7 @@ internal fun mainDropdown(
         incognitoMode = incognitoMode,
         incognitoModeClick = incognitoModeClick,
         settingsClick = { openScreen(backStack, from, Screens.Settings.Main()) },
+        bookmarksClick = { openScreen(backStack, from, Screens.Bookmarks()) },
         statsClick = { openScreen(backStack, from, Screens.Stats) },
         aboutClick = { openScreen(backStack, from, Screens.About) },
         menuShowing = menuShowing,

@@ -14,13 +14,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,11 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -72,11 +72,13 @@ import androidx.compose.ui.unit.Velocity
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.toast
+import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -89,12 +91,26 @@ import org.nekomanga.constants.MdConstants
 import org.nekomanga.data.extensions.ExtensionIdentity
 import org.nekomanga.data.extensions.ExtensionInstaller
 import org.nekomanga.data.extensions.ExtensionTrust
+import org.nekomanga.data.extensions.MiOptions
 import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.data.extensions.sourceKey
+import org.nekomanga.mi.health.Diagnostics
+import org.nekomanga.mi.health.HealthBadge
+import org.nekomanga.mi.health.HealthControls
+import org.nekomanga.mi.health.HealthFilter
+import org.nekomanga.mi.health.HealthOrder
+import org.nekomanga.mi.health.HealthProgress
+import org.nekomanga.mi.health.SourceHealth
+import org.nekomanga.mi.health.catalogProbe
+import org.nekomanga.mi.health.dexProbe
+import org.nekomanga.presentation.components.FilterChipWrapper
+import org.nekomanga.presentation.components.PullRefresh
+import org.nekomanga.presentation.components.SearchableFilterGroup
 import org.nekomanga.presentation.components.ToolTipButton
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.screens.Action
 import org.nekomanga.presentation.screens.EmptyScreen
+import org.nekomanga.presentation.screens.LoadingScreen
 import org.nekomanga.presentation.theme.Size
 
 internal data class SourceRow(
@@ -154,6 +170,7 @@ internal fun ExtensionSourcesSheet(
     var rows by remember { mutableStateOf(emptyList<SourceRow>()) }
     var failures by remember { mutableStateOf(emptyList<String>()) }
     var loading by remember { mutableStateOf(true) }
+    var ready by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
 
     var removal by remember { mutableStateOf<ExtensionIdentity?>(null) }
@@ -162,8 +179,7 @@ internal fun ExtensionSourcesSheet(
     var query by rememberSaveable { mutableStateOf("") }
 
     val openDex = LocalDexSettings.current
-    var catalog by remember { mutableStateOf<SourceRow?>(null) }
-    catalog?.let { row -> ExtensionCatalog(row.source, row.key) { catalog = null } }
+
     var focus by rememberSaveable(targetKey) { mutableStateOf(targetKey) }
     LaunchedEffect(owner, context, managingExtensions, retry) {
         if (managingExtensions) return@LaunchedEffect
@@ -197,18 +213,74 @@ internal fun ExtensionSourcesSheet(
                 language = null
                 options.language = null
             }
+            ready = true
             loading = false
+        }
+    }
+    val monitor = remember(context) { SourceHealth.monitor(context) }
+    val health by monitor.state.collectAsStateWithLifecycle()
+    val summary = stringResource(R.string.health_summary)
+    val scope = rememberCoroutineScope()
+    var filter by rememberSaveable { mutableStateOf(HealthFilter.ALL) }
+    var order by rememberSaveable { mutableStateOf(HealthOrder.DEFAULT) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    selected?.let { id ->
+        val row = rows.firstOrNull { it.key == id }
+        if (row != null || id == MdConstants.name) {
+            val probe = if (row == null) dexProbe else catalogProbe(id, row.source)
+            Diagnostics(
+                row?.name ?: MdConstants.name,
+                probe,
+                row?.source as? HttpSource,
+                id !in disabled,
+                health,
+                { scope.launch(Dispatchers.IO) { monitor.check(probe) } },
+                { selected = null },
+            )
+        }
+    }
+    fun probes() =
+        listOf(dexProbe) +
+            rows.filterNot { it.key in disabled }.map { catalogProbe(it.key, it.source) }
+    LaunchedEffect(ready) {
+        if (ready && MiOptions().healthOnOpen.get()) {
+            val all = probes()
+            withContext(Dispatchers.IO) { monitor.bulk(all) }
         }
     }
     ExtensionWindow(
         stringResource(R.string.mi_sources),
         onClose,
         actions = {
+            if (!loading && health.batch == null)
+                ToolTipButton(
+                    toolTipLabel = stringResource(R.string.health_all),
+                    icon = Icons.Outlined.Refresh,
+                    onClick = {
+                        val probes = probes()
+                        scope.launch {
+                            val before = monitor.state.value.readings
+                            withContext(Dispatchers.IO) { monitor.bulk(probes) }
+                            val after = monitor.state.value
+                            val results = probes.mapNotNull { probe ->
+                                after.readings[probe.key]?.takeIf { it !== before[probe.key] }
+                            }
+                            if (!after.offline && results.isNotEmpty())
+                                host.toast(
+                                    summary.format(
+                                        results.size,
+                                        results.count { it.status.available },
+                                    ),
+                                )
+                        }
+                    },
+                )
             ToolTipButton(
                 toolTipLabel = stringResource(R.string.mi_extensions),
                 icon = Icons.Outlined.Extension,
                 onClick = onManage,
             )
+            HealthControls(filter, order, { filter = it }, { order = it }, monitor, health)
         },
     ) {
         if (rows.isNotEmpty()) {
@@ -219,135 +291,222 @@ internal fun ExtensionSourcesSheet(
                 options.language = it
             }
         }
-        val groups = remember(rows, query, language) { rows.groups(query, language, emptySet()) }
+        HealthProgress(health, monitor)
+        val snapshot =
+            remember(health.batch != null, if (health.batch == null) health.readings else null) {
+                health.readings
+            }
+        val groups =
+            remember(rows, query, language, filter, snapshot) {
+                rows
+                    .filter { filter.matches(snapshot[it.key]?.status) }
+                    .groups(query, language, emptySet())
+            }
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            if (loading && rows.isEmpty()) {
-                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+            if (!ready) {
+                LoadingScreen()
             } else
-                key(language, query) {
-                    val state = rememberLazyListState()
-                    val showDex = language == null && MdConstants.name.contains(query.trim(), true)
-                    LaunchedEffect(loading, groups, focus) {
-                        val wanted = focus ?: return@LaunchedEffect
-                        if (loading) return@LaunchedEffect
-                        val keys = buildList {
-                            if (showDex) add(MdConstants.name)
-                            addAll(failures)
-                            groups.forEach { (lang, group) ->
-                                add("language:$lang")
-                                addAll(group.map { it.key })
-                            }
+                PullRefresh(
+                    isRefreshing = loading,
+                    onRefresh = {
+                        if (!loading) {
+                            loading = true
+                            retry++
                         }
-                        val index = keys.indexOf(wanted)
-                        if (index >= 0) state.scrollToItem(index)
-                        delay(1600)
-                        focus = null
-                    }
-                    LazyColumn(
-                        state = state,
-                        modifier = Modifier.fillMaxSize().sourceEdgeStretch(),
-                        overscrollEffect = null,
-                        verticalArrangement = Arrangement.spacedBy(Size.small),
-                    ) {
-                        if (showDex)
-                            item(key = MdConstants.name) {
-                                ExtensionCard(0, 1) {
-                                    ListItem(
-                                        colors = extensionRowColors(),
-                                        modifier =
-                                            Modifier.sourceFocus(focus == MdConstants.name)
-                                                .clickable(role = Role.Button) {
-                                                    onClose()
-                                                    openDex()
-                                                },
-                                        headlineContent = { Text(MdConstants.name) },
-                                        trailingContent = {
-                                            Icon(
-                                                Icons.Outlined.Settings,
-                                                stringResource(
-                                                    R.string.mi_configure,
-                                                    MdConstants.name,
-                                                ),
-                                            )
-                                        },
-                                    )
+                    },
+                ) {
+                    key(language, query) {
+                        val state = rememberLazyListState()
+                        val showDex =
+                            language == null &&
+                                MdConstants.name.contains(query.trim(), true) &&
+                                filter.matches(snapshot[MdConstants.name]?.status)
+                        val sorted = order != HealthOrder.DEFAULT
+                        val listed =
+                            if (!sorted) groups
+                            else
+                                mapOf(
+                                    "" to
+                                        buildList<SourceRow?> {
+                                                if (showDex) add(null)
+                                                addAll(groups.values.flatten())
+                                            }
+                                            .sortedBy {
+                                                order.rank(snapshot[it?.key ?: MdConstants.name])
+                                            },
+                                )
+                        LaunchedEffect(loading, groups, focus) {
+                            val wanted = focus ?: return@LaunchedEffect
+                            if (loading) return@LaunchedEffect
+                            val keys = buildList {
+                                if (showDex && !sorted) add(MdConstants.name)
+                                addAll(failures)
+                                listed.forEach { (lang, group) ->
+                                    if (!sorted) add("language:$lang")
+                                    addAll(group.map { it?.key ?: MdConstants.name })
                                 }
                             }
-                        if (
-                            !loading &&
-                                targetKey != null &&
-                                targetKey != MdConstants.name &&
-                                rows.none { it.key == targetKey }
-                        )
-                            item {
-                                ExtensionNotice(
-                                    stringResource(
-                                        R.string.mi_source_failed,
-                                        options.name(
-                                            targetKey.substringAfterLast(':').toLongOrNull() ?: -1,
-                                        ) ?: targetKey.substringBefore(':'),
-                                    ),
-                                    error = true,
-                                ) {
-                                    TextButton(onManage) {
-                                        Text(stringResource(R.string.mi_extensions))
+                            val index = keys.indexOf(wanted)
+                            if (index >= 0) state.scrollToItem(index)
+                            delay(1600)
+                            focus = null
+                        }
+                        LazyColumn(
+                            state = state,
+                            modifier = Modifier.fillMaxSize().sourceEdgeStretch(stretchTop = false),
+                            overscrollEffect = null,
+                            verticalArrangement = Arrangement.spacedBy(Size.small),
+                        ) {
+                            fun dexItem() {
+                                item(key = MdConstants.name) {
+                                    ExtensionCard(0, 1) {
+                                        ListItem(
+                                            colors = extensionRowColors(),
+                                            modifier =
+                                                Modifier.sourceFocus(focus == MdConstants.name)
+                                                    .clickable(role = Role.Button) {
+                                                        onClose()
+                                                        openDex()
+                                                    },
+                                            headlineContent = { Text(MdConstants.name) },
+                                            trailingContent = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement =
+                                                        Arrangement.spacedBy(Size.small),
+                                                ) {
+                                                    HealthBadge(
+                                                        health,
+                                                        MdConstants.name,
+                                                        check = {
+                                                            scope.launch(Dispatchers.IO) {
+                                                                monitor.check(dexProbe)
+                                                            }
+                                                        },
+                                                    ) {
+                                                        selected = MdConstants.name
+                                                    }
+                                                    Icon(
+                                                        Icons.Outlined.Settings,
+                                                        stringResource(
+                                                            R.string.mi_configure,
+                                                            MdConstants.name,
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }
-                        items(failures, key = { it }) { id ->
-                            ExtensionNotice(
-                                stringResource(R.string.mi_source_failed, id),
-                                error = true,
-                            ) {
-                                TextButton({ retry++ }) { Text(stringResource(R.string.retry)) }
-                            }
-                        }
-                        if (!loading && rows.isEmpty() && failures.isEmpty())
-                            item {
-                                EmptyScreen(
-                                    UiText.StringResource(R.string.mi_no_trust),
-                                    Modifier.fillParentMaxSize(),
-                                    actions =
-                                        listOf(
-                                            Action(
-                                                UiText.StringResource(R.string.mi_extensions),
-                                                onManage,
-                                            ),
+                            if (showDex && !sorted) dexItem()
+                            if (
+                                !loading &&
+                                    targetKey != null &&
+                                    targetKey != MdConstants.name &&
+                                    rows.none { it.key == targetKey }
+                            )
+                                item {
+                                    ExtensionNotice(
+                                        stringResource(
+                                            R.string.mi_source_failed,
+                                            options.name(
+                                                targetKey.substringAfterLast(':').toLongOrNull()
+                                                    ?: -1,
+                                            ) ?: targetKey.substringBefore(':'),
                                         ),
-                                )
+                                        error = true,
+                                    ) {
+                                        TextButton(onManage) {
+                                            Text(stringResource(R.string.mi_extensions))
+                                        }
+                                    }
+                                }
+                            items(failures, key = { it }) { id ->
+                                ExtensionNotice(
+                                    stringResource(R.string.mi_source_failed, id),
+                                    error = true,
+                                ) {
+                                    TextButton({ retry++ }) { Text(stringResource(R.string.retry)) }
+                                }
                             }
-                        if (!loading && !showDex && rows.isNotEmpty() && groups.isEmpty())
-                            item {
-                                EmptyScreen(
-                                    UiText.StringResource(R.string.mi_empty),
-                                    Modifier.fillParentMaxSize(),
-                                )
-                            }
-                        groups.forEach { (lang, group) ->
-                            item(key = "language:$lang") {
-                                Text(
-                                    lang.uppercase(),
-                                    Modifier.padding(
-                                        horizontal = Size.medium,
-                                        vertical = Size.small,
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            items(group, key = { it.key }) { row ->
-                                SourceCard(
-                                    row,
-                                    row.key !in disabled,
-                                    row.key == focus,
-                                    { checked ->
-                                        disabled =
-                                            if (checked) disabled - row.key else disabled + row.key
-                                        options.disabled = disabled
-                                    },
-                                    { if (targetKey == null) onOpen(row.key) else catalog = row },
-                                    { removal = row.entry },
-                                )
+                            if (!loading && rows.isEmpty() && failures.isEmpty())
+                                item {
+                                    EmptyScreen(
+                                        UiText.StringResource(R.string.mi_no_trust),
+                                        Modifier.fillParentMaxSize(),
+                                        actions =
+                                            listOf(
+                                                Action(
+                                                    UiText.StringResource(R.string.mi_extensions),
+                                                    onManage,
+                                                ),
+                                            ),
+                                    )
+                                }
+                            if (!loading && !showDex && rows.isNotEmpty() && groups.isEmpty())
+                                item {
+                                    EmptyScreen(
+                                        UiText.StringResource(R.string.mi_empty),
+                                        Modifier.fillParentMaxSize(),
+                                    )
+                                }
+                            listed.forEach { (lang, group) ->
+                                if (!sorted)
+                                    item(key = "language:$lang") {
+                                        Text(
+                                            lang.uppercase(),
+                                            Modifier.padding(
+                                                horizontal = Size.medium,
+                                                vertical = Size.small,
+                                            ),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                group.forEach { row ->
+                                    if (row == null) dexItem()
+                                    else
+                                        item(key = row.key) {
+                                            SourceCard(
+                                                row,
+                                                row.key !in disabled,
+                                                row.key == focus,
+                                                { checked ->
+                                                    disabled =
+                                                        if (checked) disabled - row.key
+                                                        else disabled + row.key
+                                                    options.disabled = disabled
+                                                },
+                                                { onOpen(row.key) },
+                                                { removal = row.entry },
+                                                {
+                                                    HealthBadge(
+                                                        health,
+                                                        row.key,
+                                                        row.name,
+                                                        check =
+                                                            if (row.key in disabled) null
+                                                            else {
+                                                                {
+                                                                    scope.launch(Dispatchers.IO) {
+                                                                        monitor.check(
+                                                                            catalogProbe(
+                                                                                row.key,
+                                                                                row.source,
+                                                                            ),
+                                                                        )
+                                                                    }
+                                                                    Unit
+                                                                }
+                                                            },
+                                                    ) {
+                                                        selected = row.key
+                                                    }
+                                                },
+                                            )
+                                        }
+                                }
                             }
                         }
                     }
@@ -406,29 +565,51 @@ internal fun LanguageFilters(
     language: String?,
     select: (String?) -> Unit,
 ) {
-    LazyRow(
-        Modifier.fillMaxWidth().padding(horizontal = Size.small),
-        horizontalArrangement = Arrangement.spacedBy(Size.small),
-    ) {
-        item {
-            FilterChip(
-                language == null,
-                { select(null) },
-                label = { Text(stringResource(R.string.mi_all_languages)) },
-            )
-        }
-        items(languages, key = { it }) { lang ->
-            FilterChip(
-                language == lang,
-                { select(lang) },
-                label = {
-                    Text(
-                        if (lang == "all" || lang == "multi")
-                            stringResource(R.string.mi_multi_language)
-                        else lang.uppercase(),
+
+    val multi = stringResource(R.string.mi_multi_language)
+    fun name(code: String): String {
+        if (code == "all" || code == "multi") return multi
+        val locale = Locale.forLanguageTag(code)
+        return "${locale.getDisplayName(locale)} · ${code.uppercase()}"
+    }
+    key(language) {
+        SearchableFilterGroup(
+            stringResource(R.string.language) +
+                ": " +
+                (language?.let(::name) ?: stringResource(R.string.mi_all_languages)),
+            language != null,
+        ) { query ->
+            val matches =
+                languages
+                    .filter { code ->
+                        val locale = Locale.forLanguageTag(code)
+                        listOf(
+                                name(code),
+                                locale.displayName,
+                                locale.getDisplayName(Locale.ENGLISH),
+                            )
+                            .any { it.contains(query, true) }
+                    }
+                    .sortedByDescending { it == language }
+            FlowRow(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = Size.huge * 4)
+                    .verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Size.small),
+            ) {
+                FilterChipWrapper(
+                    selected = language == null,
+                    onClick = { select(null) },
+                    name = stringResource(R.string.mi_all_languages),
+                )
+                matches.forEach { code ->
+                    FilterChipWrapper(
+                        selected = language == code,
+                        onClick = { select(code) },
+                        name = name(code),
                     )
-                },
-            )
+                }
+            }
         }
     }
 }
@@ -501,6 +682,7 @@ private fun SourceCard(
     toggle: (Boolean) -> Unit,
     open: () -> Unit,
     remove: () -> Unit,
+    badge: @Composable () -> Unit,
 ) {
     val host = LocalContext.current
     ExtensionCard(0, 1) {
@@ -518,8 +700,18 @@ private fun SourceCard(
                     else Icon(Icons.Outlined.Extension, null, logo)
                 },
                 headlineContent = { Text(row.name) },
-                supportingContent = { Text("${row.entry.version} · ${row.language.uppercase()}") },
-                trailingContent = { Switch(checked = enabled, onCheckedChange = toggle) },
+                supportingContent = {
+                    Text("${row.entry.version} · ${row.language.uppercase()}")
+                },
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Size.small),
+                    ) {
+                        badge()
+                        Switch(checked = enabled, onCheckedChange = toggle)
+                    }
+                },
             )
             HorizontalDivider(Modifier.padding(horizontal = Size.medium))
             Row(

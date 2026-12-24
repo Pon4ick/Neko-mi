@@ -59,6 +59,18 @@ fun BrowseBottomSheet(
             FilterBrowseSheet(
                 filters = browseScreenState.filters,
                 sources = browseScreenState.sourceNames,
+                catalog = filterActions.catalog,
+                nativeControls = { key ->
+                    filterActions.catalog(key)?.let { source ->
+                        SourceControls(
+                            source,
+                            browseScreenState.nativeFilters[key],
+                            browseScreenState.filters.query.text.isBlank(),
+                        ) {
+                            filterActions.editNative(key, it)
+                        }
+                    }
+                },
                 selection = browseScreenState.selection,
                 selectSources = filterActions.selectSources,
                 savedFilters = browseScreenState.savedFilters,

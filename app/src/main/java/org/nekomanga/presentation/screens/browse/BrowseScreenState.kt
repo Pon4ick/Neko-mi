@@ -1,6 +1,8 @@
 package org.nekomanga.presentation.screens.browse
 
+import android.os.Bundle
 import androidx.compose.runtime.Immutable
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.source.latest.DisplayScreenType
 import org.nekomanga.R
 import org.nekomanga.domain.DisplayResult
@@ -26,12 +28,15 @@ data class BrowseScreenState(
     val error: UiText? = null,
     val endReached: Boolean = false,
     val generation: Long = 0,
+    val linkResult: Long? = null,
+    val nativeFilters: Map<String, Bundle> = emptyMap(),
     val sourceNames: Map<String, String> = mapOf(DEX to DEX),
     val selection: Set<String> = emptySet(),
     val failed: Set<String> = emptySet(),
     val unsupported: Set<String> = emptySet(),
     val localTitleOrder: Boolean = false,
     val showSource: Boolean = true,
+    val multipleSources: Boolean = sourceNames.size > 1,
     val deepLinkHandled: Boolean = false,
     val isList: Boolean,
     val libraryEntryVisibility: Int,
@@ -84,6 +89,8 @@ enum class BrowseScreenType {
 
 @Immutable
 data class FilterActions(
+    val catalog: (String) -> Source?,
+    val editNative: (String, Bundle) -> Unit,
     val refreshSources: (String?) -> Unit,
     val selectSources: (Set<String>) -> Unit,
     val filterClick: () -> Unit,

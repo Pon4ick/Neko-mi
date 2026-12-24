@@ -71,9 +71,12 @@ import org.nekomanga.data.extensions.ExtensionTitles
 import org.nekomanga.data.extensions.SignerChange
 import org.nekomanga.data.extensions.sourceErrorRes
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.CatalogTags
+import org.nekomanga.presentation.components.FilterChipWrapper
 import org.nekomanga.presentation.components.InLibraryBadge
 import org.nekomanga.presentation.components.MangaCover
 import org.nekomanga.presentation.components.MangaGridTitle
+import org.nekomanga.presentation.components.SearchableFilterGroup
 import org.nekomanga.presentation.components.ToolTipButton
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.screens.EmptyScreen
@@ -82,7 +85,7 @@ import org.nekomanga.presentation.theme.Size
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-private class RequestState<T : Any>(
+internal class RequestState<T : Any>(
     val value: T?,
     val error: Int,
     val message: String?,
@@ -91,7 +94,7 @@ private class RequestState<T : Any>(
 )
 
 @Composable
-private fun <T : Any> rememberRequest(revision: Int = 0, load: suspend () -> T): RequestState<T> {
+internal fun <T : Any> rememberRequest(revision: Int = 0, load: suspend () -> T): RequestState<T> {
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<T?>(null) }
     var error by remember { mutableIntStateOf(0) }
@@ -125,7 +128,7 @@ private fun <T : Any> rememberRequest(revision: Int = 0, load: suspend () -> T):
 }
 
 @Composable
-private fun RequestStatus(state: RequestState<*>) {
+internal fun RequestStatus(state: RequestState<*>) {
     when {
         state.error != 0 ->
             ExtensionNotice(
@@ -483,4 +486,57 @@ internal fun rememberOpenTitle(): (Preview) -> Unit {
         )
     }
     return { open(it) }
+}
+
+@Composable
+internal fun SourceControls(
+    source: Source,
+    values: Bundle?,
+    blank: Boolean,
+    change: (Bundle) -> Unit,
+) {
+    key(source) {
+        val request = rememberRequest { source.supportsLatest to source.getFilterList() }
+        if (request.loading || request.error != 0) RequestStatus(request)
+        request.value?.let { (latest, fields) ->
+            val selection = values ?: Bundle.EMPTY
+            if (latest && blank)
+                SearchableFilterGroup(
+                    stringResource(R.string.sort),
+                    selection.getBoolean("latest"),
+                    searchable = false,
+                ) {
+                    Row {
+                        listOf(R.string.mi_popular, R.string.mi_latest).forEachIndexed {
+                            index,
+                            label ->
+                            FilterChipWrapper(
+                                selected =
+                                    selection.isEmpty && index == 0 ||
+                                        selection.getBoolean("latest") && index == 1,
+                                onClick = {
+                                    change(
+                                        Bundle().apply {
+                                            if (index == 1) putBoolean("latest", true)
+                                        },
+                                    )
+                                },
+                                name = stringResource(label),
+                            )
+                        }
+                    }
+                }
+            if (fields.isNotEmpty()) {
+                FilterFields(
+                    fields,
+                    selection,
+                    "",
+                    "",
+                    remember(fields) { CatalogTags(fields).names },
+                ) { draft ->
+                    change(Bundle(draft).apply { remove("latest") })
+                }
+            }
+        }
+    }
 }

@@ -1,5 +1,7 @@
 package org.nekomanga.presentation.screens.browse
 
+import android.os.Bundle
+import androidx.compose.ui.state.ToggleableState
 import com.github.michaelbull.result.getOrElse
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
@@ -15,8 +17,11 @@ import kotlinx.coroutines.sync.Semaphore
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.extensions.ExtensionTitles
 import org.nekomanga.data.repository.BrowseRepository
+import org.nekomanga.domain.filter.QueryType
 import org.nekomanga.domain.manga.Artwork
 import org.nekomanga.domain.manga.DisplayManga
+import org.nekomanga.mi.sources.CatalogLink
+import org.nekomanga.mi.sources.selectedTags
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -35,7 +40,14 @@ internal class BrowseSession(
 ) {
     val previews = ConcurrentHashMap<Long, Preview>()
     private val filters = request.filters
-    private val sort = filters.sort.firstOrNull { it.state }?.sort ?: MdSort.Best
+    private val link =
+        filters.query.text.trim().takeIf {
+            it.startsWith("https://", true) && filters.queryMode == QueryType.Title
+        }
+    private val tags = filters.selectedTags()
+    private val sort =
+        if (link != null) MdSort.Best
+        else filters.sort.firstOrNull { it.state }?.sort ?: MdSort.Best
     private val keys = request.selection.ifEmpty { request.sourceNames.keys }
     private val localSort = sort.titleOrder() && keys.any { it != DEX }
     private val pager = CatalogPager(scope, permits, keys, { it.display.url }, ::load, ::publish)
@@ -45,12 +57,32 @@ internal class BrowseSession(
     }
 
     private suspend fun load(key: String, page: Int): CatalogPage<Entry>? {
+        if (link != null) {
+            val host = CatalogLink.host(link) ?: return CatalogPage(false, emptyList())
+            if (key == DEX && host != "mangadex.org") return CatalogPage(false, emptyList())
+            if (key != DEX) {
+                val source =
+                    sources[key]?.source as? HttpSource ?: return CatalogPage(false, emptyList())
+                if (!CatalogLink.matches(host, source.baseUrl))
+                    return CatalogPage(false, emptyList())
+                return entries(sources.getValue(key), page, link, MdSort.Best, false)
+            }
+        }
         if (key == DEX) {
+            if (link == null && filters.customTags.isNotEmpty()) return null
             val (more, items) =
                 repository.getSearchPage(page, filters).getOrElse { error("MangaDex") }
             return CatalogPage(more, items.map { Entry(it) })
         }
-        return entries(sources.getValue(key), page, filters.query.text.trim(), sort, keys.size > 1)
+        return entries(
+            sources.getValue(key),
+            page,
+            filters.query.text.trim(),
+            sort,
+            keys.size > 1,
+            native = request.nativeFilters[key]?.takeIf { request.selection.size == 1 },
+            tags = tags,
+        )
     }
 
     companion object {
@@ -61,8 +93,12 @@ internal class BrowseSession(
             sort: MdSort,
             mixed: Boolean = true,
             collection: Boolean = false,
+            native: Bundle? = null,
+            tags: Map<String, ToggleableState> = emptyMap(),
         ): CatalogPage<Entry>? {
-            val result = CatalogRuntime.page(catalog, page, query, sort, collection) ?: return null
+            val result =
+                CatalogRuntime.page(catalog, page, query, sort, collection, native, tags)
+                    ?: return null
             val favorites =
                 if (ExtensionTitles.key(catalog.source.id) == catalog.key)
                     Injekt.get<MangaRepository>()
@@ -126,6 +162,15 @@ internal class BrowseSession(
                 }
             old.copy(
                 displayMangaHolder = updated,
+                linkResult =
+                    if (
+                        link != null &&
+                            !progress.busy &&
+                            !progress.ready &&
+                            progress.failed.isEmpty()
+                    )
+                        updated.allDisplayManga.singleOrNull()?.mangaId?.takeIf { it < 0 }
+                    else null,
                 initialLoading = progress.busy && updated.filteredDisplayManga.isEmpty(),
                 pageLoading = progress.busy,
                 endReached = !progress.ready,

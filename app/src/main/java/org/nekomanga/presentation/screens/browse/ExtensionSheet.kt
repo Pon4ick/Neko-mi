@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -34,9 +33,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,13 +67,15 @@ import org.nekomanga.data.extensions.ExtensionIndex
 import org.nekomanga.data.extensions.ExtensionPackage
 import org.nekomanga.data.extensions.ExtensionUpdateWorker
 import org.nekomanga.data.extensions.repositoryName
+import org.nekomanga.presentation.components.PullRefresh
 import org.nekomanga.presentation.components.ToolTipButton
 import org.nekomanga.presentation.components.VerticalFastScroller
 import org.nekomanga.presentation.components.dialog.ConfirmationDialog
+import org.nekomanga.presentation.screens.LoadingScreen
 import org.nekomanga.presentation.theme.Size
 
 @Composable
-internal fun ExtensionSheet(onClose: () -> Unit) {
+internal fun ExtensionSheet(openCatalog: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs =
         remember(context) {
@@ -98,7 +96,9 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
     val logos = remember { mutableStateMapOf<String, String>() }
     val catalogs = remember { mutableStateMapOf<String, List<ExtensionPackage>>() }
     val failures = remember { mutableStateMapOf<String, Int>() }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var repositoriesReady by remember { mutableStateOf(false) }
+    var refreshRepositories by remember { mutableStateOf(false) }
     fun name(address: String) =
         names[address] ?: prefs.getString("name:$address", null) ?: repositoryName(address)
     fun metadata(address: String, title: String?, icon: String?) {
@@ -116,11 +116,21 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
                 !it.endsWith("/index.min.json") && !prefs.contains("name:$it")
             }
         }
-    val requested = if (url != null) setOf(url) else missing
+    val requested = if (url != null) setOf(url) else urls
     val revisions = remember { mutableMapOf<String, Int>() }
-    LaunchedEffect(requested, refresh) {
+    LaunchedEffect(requested, url, refresh) {
         loading = true
         for (address in requested) {
+            val legacy = address.endsWith("/index.min.json")
+            if (
+                legacy &&
+                    (refreshRepositories ||
+                        (url != null && refresh > 0) ||
+                        !prefs.contains("name:$address"))
+            ) {
+                ExtensionIndex.legacyMetadata(address)?.let { metadata(address, it.name, it.icon) }
+            }
+            if (url == null && !refreshRepositories && address !in missing) continue
             if (revisions[address] == refresh) continue
             failures.remove(address)
             try {
@@ -140,16 +150,8 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
             }
         }
         loading = false
-    }
-    LaunchedEffect(urls, refresh) {
-        for (address in urls) {
-            if (
-                address.endsWith("/index.min.json") &&
-                    ((refresh > 0 && address == selected) || !prefs.contains("name:$address"))
-            ) {
-                ExtensionIndex.legacyMetadata(address)?.let { metadata(address, it.name, it.icon) }
-            }
-        }
+        if (url == null) repositoriesReady = true
+        refreshRepositories = false
     }
     var showLocal by rememberSaveable { mutableStateOf(false) }
     ExtensionWindow(
@@ -163,7 +165,7 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
             }
         },
     ) {
-        val actions = rememberExtensionActions()
+        val actions = rememberExtensionActions(openCatalog)
         val local =
             remember(actions.packages, actions.origins) {
                 localCatalog(actions.packages.values, actions.origins)
@@ -177,6 +179,10 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
             return@ExtensionWindow
         }
         if (url != null) {
+            if (catalogs[url] == null && failures[url] == null) {
+                LoadingScreen()
+                return@ExtensionWindow
+            }
             val entries =
                 remember(url, catalogs[url], actions.packages, actions.origins) {
                     val catalog = catalogs[url]
@@ -199,25 +205,42 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
             }
             return@ExtensionWindow
         }
-        Repositories(
-            urls,
-            ::name,
-            { logos[it] ?: prefs.getString("icon:$it", null) },
-            actions.local,
-            local.size,
-            { showLocal = true },
-            { selected = it },
-        ) { address ->
-            actions.forgetRepository(address)
-            save(urls - address)
-            catalogs.remove(address)
-            failures.remove(address)
-            revisions.remove(address)
-            names.remove(address)
-            logos.remove(address)
-            prefs.edit {
-                remove("name:$address")
-                remove("icon:$address")
+        if (!repositoriesReady || actions.scanning) {
+            LoadingScreen()
+            return@ExtensionWindow
+        }
+        PullRefresh(
+            isRefreshing = loading || actions.refreshing,
+            onRefresh = {
+                if (!loading && !actions.refreshing) {
+                    actions.rescan()
+                    refreshRepositories = true
+                    loading = true
+                    refresh++
+                }
+            },
+        ) {
+            Repositories(
+                urls,
+                failures,
+                ::name,
+                { logos[it] ?: prefs.getString("icon:$it", null) },
+                actions.local,
+                local.size,
+                { showLocal = true },
+                { selected = it },
+            ) { address ->
+                actions.forgetRepository(address)
+                save(urls - address)
+                catalogs.remove(address)
+                failures.remove(address)
+                revisions.remove(address)
+                names.remove(address)
+                logos.remove(address)
+                prefs.edit {
+                    remove("name:$address")
+                    remove("icon:$address")
+                }
             }
         }
     }
@@ -226,6 +249,7 @@ internal fun ExtensionSheet(onClose: () -> Unit) {
 @Composable
 private fun Repositories(
     urls: Set<String>,
+    failures: Map<String, Int>,
     name: (String) -> String,
     icon: (String) -> String?,
     local: () -> Unit,
@@ -238,7 +262,7 @@ private fun Repositories(
     var adding by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().sourceEdgeStretch(),
+        modifier = Modifier.fillMaxSize().sourceEdgeStretch(stretchTop = false),
         overscrollEffect = null,
         verticalArrangement = Arrangement.spacedBy(Size.tiny),
     ) {
@@ -287,7 +311,10 @@ private fun Repositories(
                         Text(name(address), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     supportingContent = {
-                        Text(address, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val error = failures[address]
+                        if (error != null)
+                            Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+                        else Text(address, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     trailingContent = {
                         ToolTipButton(
@@ -484,14 +511,11 @@ private fun RepositoryCatalog(
 ) {
     var query by rememberSaveable(url) { mutableStateOf("") }
     var language by rememberSaveable(url) { mutableStateOf<String?>(null) }
-    ExtensionSearch(query, { query = it })
-    if (actions.scanning || (packages == null && error == null)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ContainedLoadingIndicator()
-        }
+    if (actions.scanning) {
+        LoadingScreen()
         return
     }
-    val pull = rememberPullToRefreshState()
+    ExtensionSearch(query, { query = it })
     val options = remember { org.nekomanga.data.extensions.MiOptions() }
     val preferred = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
     val indexed =
@@ -564,19 +588,7 @@ private fun RepositoryCatalog(
                         .toSortedMap()
                 }
         }
-    PullToRefreshBox(
-        modifier = Modifier.fillMaxSize(),
-        state = pull,
-        isRefreshing = loading,
-        onRefresh = refresh,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = pull,
-                isRefreshing = loading,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        },
-    ) {
+    PullRefresh(isRefreshing = loading, onRefresh = { if (!loading) refresh() }) {
         key(query, language) {
             val listState = rememberLazyListState()
             VerticalFastScroller(listState = listState, modifier = Modifier.fillMaxSize()) {

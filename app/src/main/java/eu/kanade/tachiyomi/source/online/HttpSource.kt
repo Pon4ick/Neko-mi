@@ -91,6 +91,8 @@ abstract class HttpSource : CatalogueSource {
     override fun fetchPopularManga(page: Int) =
         parse(popularMangaRequest(page), ::popularMangaParse)
 
+    internal fun catalogHealthRequest(): Request = popularMangaRequest(1)
+
     protected open fun popularMangaRequest(page: Int): Request =
         throw UnsupportedOperationException()
 

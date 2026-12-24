@@ -1,5 +1,7 @@
 package org.nekomanga.presentation.screens.browse
 
+import android.os.Bundle
+import androidx.compose.ui.state.ToggleableState
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.online.utils.MdSort
 import eu.kanade.tachiyomi.util.CatalogDeadline
@@ -10,6 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import org.nekomanga.data.extensions.MiOptions
 import org.nekomanga.mi.sources.CatalogCache
 import org.nekomanga.mi.sources.CatalogSession
+import org.nekomanga.mi.sources.CatalogTags
 
 internal val BrowseSource.cacheSession
     get() = CatalogSession(key, version, generation)
@@ -43,7 +46,27 @@ internal object CatalogRuntime {
         query: String,
         sort: MdSort,
         collection: Boolean,
+        native: Bundle? = null,
+        tags: Map<String, ToggleableState> = emptyMap(),
     ): MangasPage? {
+        if (tags.isNotEmpty() || native != null && !native.isEmpty)
+            return permits.withPermit {
+                val source = source.source
+                if (
+                    tags.isEmpty() &&
+                        native?.getBoolean("latest") == true &&
+                        query.isBlank() &&
+                        source.supportsLatest
+                )
+                    return@withPermit source.getLatestUpdates(page)
+                val fields = source.getFilterList()
+                if (sort != MdSort.Best && !fields.applySort(sort) && !sort.titleOrder())
+                    return@withPermit null
+                if (native != null) fields.applySelection(native)
+                if (tags.isNotEmpty() && !CatalogTags(fields).applyToSource(tags))
+                    return@withPermit null
+                source.getSearchManga(page, query, fields)
+            }
         suspend fun fetch() = permits.withPermit { source.source.catalogPage(page, query, sort) }
         if (!collection || page != 1 || query.isNotBlank()) return fetch()
         return pages.get(source.cacheSession, sort, lifetime) { fetch() }

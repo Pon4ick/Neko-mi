@@ -11,6 +11,18 @@ internal class SourceOptions(context: Context) {
 
     fun name(id: Long) = SourceBindings[id]?.name
 
+    // A display hint only. Source access still requires fresh discovery and trust checks.
+    var badgeCatalogKeys: Set<String>
+        get() = prefs.getStringSet("badge_catalog_keys", null).orEmpty()
+        set(value) {
+            if (value != badgeCatalogKeys) prefs.edit { putStringSet("badge_catalog_keys", value) }
+        }
+
+    fun hasEnabledCatalog(): Boolean {
+        val excluded = disabled
+        return badgeCatalogKeys.any { it !in excluded }
+    }
+
     var disabled: Set<String>
         get() = prefs.getStringSet("disabled", null).orEmpty()
         set(value) {

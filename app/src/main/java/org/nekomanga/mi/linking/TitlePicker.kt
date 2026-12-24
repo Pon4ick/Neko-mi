@@ -330,6 +330,8 @@ private fun Catalog(
                 state,
                 vm::addNewCategory,
                 FilterActions(
+                    vm::catalog,
+                    vm::editNative,
                     vm::refreshSources,
                     vm::selectSources,
                     vm::getSearchPage,

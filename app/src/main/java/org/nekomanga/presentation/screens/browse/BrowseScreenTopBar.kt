@@ -56,7 +56,13 @@ fun BrowseScreenTopBar(
             onManage = { extensionsOpen = true },
         )
     if (extensionsOpen)
-        ExtensionSheet {
+        ExtensionSheet(
+            openCatalog = { key ->
+                extensionsOpen = false
+                sourcesOpen = false
+                refreshSources(key)
+            },
+        ) {
             extensionsOpen = false
             refreshSources(null)
         }

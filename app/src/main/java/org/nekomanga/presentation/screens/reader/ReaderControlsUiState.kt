@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderSliderPosition
@@ -116,6 +117,7 @@ data class ReaderToolbarButtonUiModel(
 
 enum class ReaderBottomActionId {
     Chapters,
+    PageBookmarks,
     Comments,
     WebView,
     ReadingMode,
@@ -155,6 +157,7 @@ fun buildReaderBottomBarButtons(
     isShiftPageVisible: Boolean = false,
     shiftPageIconRes: Int = R.drawable.ic_page_next_outline_24dp,
     isSettingsVisible: Boolean = true,
+    isPageBookmarksVisible: Boolean = true,
 ): List<ReaderToolbarButtonUiModel> {
     return listOf(
         ReaderToolbarButtonUiModel(
@@ -162,6 +165,12 @@ fun buildReaderBottomBarButtons(
             icon = ReaderButtonIcon.Vector(FormatListNumbered),
             tooltipRes = R.string.view_chapters,
             isVisible = isChaptersVisible,
+        ),
+        ReaderToolbarButtonUiModel(
+            id = ReaderBottomActionId.PageBookmarks,
+            iconVector = Icons.Outlined.Bookmarks,
+            tooltipRes = R.string.mi_pages,
+            isVisible = isPageBookmarksVisible,
         ),
         ReaderToolbarButtonUiModel(
             id = ReaderBottomActionId.Comments,

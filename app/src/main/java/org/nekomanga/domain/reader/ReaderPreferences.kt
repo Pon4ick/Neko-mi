@@ -24,6 +24,8 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
 
     fun doubleTapAnimSpeed() = this.preferenceStore.getInt("pref_double_tap_anim_speed", 500)
 
+    fun pageBookmarks() = preferenceStore.getBoolean("mi_page_bookmarks", true)
+
     fun showPageNumber() = this.preferenceStore.getBoolean("pref_show_page_number_key", true)
 
     fun displayProfile() = preferenceStore.getString("pref_display_profile_key", "")

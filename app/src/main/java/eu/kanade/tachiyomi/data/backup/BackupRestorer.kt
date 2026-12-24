@@ -119,6 +119,7 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
         val backup = BackupUtil.decodeBackup(context, uri)
         val accepted = BackupSources.accepted(appDatabase, backup)
         val pending = Retention.pending(appDatabase, backup)
+        val pages = backup.miPages.groupBy { BackupSources.identity(it.source, it.url) }
         val markers = backup.miRetained.associateBy { it.source to it.url }
         val (supported, skipped) =
             backup.backupManga.partition {
@@ -259,6 +260,14 @@ class BackupRestorer(val context: Context, val notifier: BackupNotifier) {
                                         .transfers()
                                         .retain(Retained(restoredId, marker.archived))
                                 }
+                            if (restoredId != null) {
+                                pages[BackupSources.identity(key.first, key.second)]?.forEach { page
+                                    ->
+                                    page.restore(restoredId)?.let {
+                                        appDatabase.bookmarks().add(it)
+                                    }
+                                }
+                            }
                             if (restoredId != null && backup.miLinks.isNotEmpty())
                                 written[BackupSources.identity(item.manga.source, item.manga.url)] =
                                     restoredId

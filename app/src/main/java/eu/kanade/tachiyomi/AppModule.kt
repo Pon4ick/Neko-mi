@@ -85,6 +85,7 @@ import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.domain.storage.StoragePreferences
 import org.nekomanga.domain.track.store.DelayedTrackingStore
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.BookmarkMigration
 import org.nekomanga.mi.linking.LinkMigration
 import org.nekomanga.mi.migration.TransferMigration
 import org.nekomanga.mi.sources.ChapterVisibility
@@ -126,6 +127,7 @@ class AppModule(val app: Application) : InjektModule {
                     SourceBindings.migration,
                     LinkMigration,
                     TransferMigration,
+                    BookmarkMigration,
                 )
                 .addCallback(
                     SourceBindings.Import(app.getSharedPreferences("extension_sources", 0)),

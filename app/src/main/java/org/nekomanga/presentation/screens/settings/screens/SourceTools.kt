@@ -16,56 +16,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import eu.kanade.tachiyomi.source.online.utils.MdSort
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
-import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.nekomanga.R
 import org.nekomanga.data.extensions.ExtensionIdentity
 import org.nekomanga.data.extensions.ExtensionInstaller
 import org.nekomanga.data.extensions.ExtensionTrust
 import org.nekomanga.data.extensions.SourceOptions
+import org.nekomanga.mi.health.HealthBadge
+import org.nekomanga.mi.health.HealthProgress
+import org.nekomanga.mi.health.SourceHealth
+import org.nekomanga.mi.health.catalogProbe
 import org.nekomanga.presentation.components.dialog.ConfirmationDialog
 import org.nekomanga.presentation.screens.browse.BrowseSource
 import org.nekomanga.presentation.screens.browse.CatalogRuntime
 import org.nekomanga.presentation.screens.browse.ExtensionFailures
 import org.nekomanga.presentation.screens.browse.activeCatalogs
-import org.nekomanga.presentation.screens.browse.catalogPage
 import org.nekomanga.presentation.theme.Size
-
-private suspend fun probe(source: BrowseSource) =
-    CatalogRuntime.permits.withPermit {
-        val start = TimeSource.Monotonic.markNow()
-        val success =
-            try {
-                withTimeoutOrNull(CatalogRuntime.deadline().remainingMillis()) {
-                        source.source.catalogPage(1, "", MdSort.Best) != null
-                    }
-                    .also { if (it == null) ExtensionFailures.record(source.label) } == true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ExtensionFailures.record(source.label, e)
-                false
-            } catch (e: LinkageError) {
-                ExtensionFailures.record(source.label, e)
-                false
-            }
-        success to start.elapsedNow().inWholeMilliseconds
-    }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -75,7 +51,8 @@ internal fun SourceTools(tool: Int, dismiss: () -> Unit) {
     var sources by remember(tool) { mutableStateOf(emptyList<BrowseSource>()) }
     var trusted by remember(tool) { mutableStateOf(emptyList<ExtensionIdentity>()) }
     var revoke by remember { mutableStateOf<ExtensionIdentity?>(null) }
-    val results = remember(tool) { mutableStateMapOf<String, Pair<Boolean, Long>>() }
+    val monitor = remember { SourceHealth.monitor(context) }
+    val health by monitor.state.collectAsStateWithLifecycle()
     val errors by ExtensionFailures.history.collectAsState()
     LaunchedEffect(tool) {
         when (tool) {
@@ -95,12 +72,12 @@ internal fun SourceTools(tool: Int, dismiss: () -> Unit) {
                             tool != R.string.mi_probe || it.key !in disabled
                         }
                     }
-                if (tool == R.string.mi_probe)
-                    sources.forEach { source ->
-                        launch {
-                            results[source.key] = withContext(Dispatchers.IO) { probe(source) }
-                        }
+                if (tool == R.string.mi_probe) {
+                    loading = false
+                    withContext(Dispatchers.IO) {
+                        monitor.bulk(sources.map { catalogProbe(it.key, it.source) })
                     }
+                }
             }
         }
         loading = false
@@ -127,6 +104,7 @@ internal fun SourceTools(tool: Int, dismiss: () -> Unit) {
             if (loading) ContainedLoadingIndicator()
             else
                 LazyColumn(Modifier.fillMaxWidth()) {
+                    if (tool == R.string.mi_probe) item { HealthProgress(health, monitor) }
                     if (
                         trusted.isEmpty() &&
                             sources.isEmpty() &&
@@ -172,19 +150,7 @@ internal fun SourceTools(tool: Int, dismiss: () -> Unit) {
                             ListItem(
                                 headlineContent = { Text(source.label) },
                                 supportingContent = {
-                                    val result = results[source.key]
-                                    if (result == null) ContainedLoadingIndicator()
-                                    else
-                                        Text(
-                                            stringResource(
-                                                R.string.mi_latency,
-                                                stringResource(
-                                                    if (result.first) R.string.mi_reachable
-                                                    else R.string.mi_unreachable,
-                                                ),
-                                                result.second,
-                                            ),
-                                        )
+                                    HealthBadge(health, source.key)
                                 },
                             )
                         }

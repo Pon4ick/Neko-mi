@@ -117,6 +117,8 @@ fun BrowseScreen(
     val filterActions =
         remember(browseViewModel) {
             FilterActions(
+                catalog = browseViewModel::catalog,
+                editNative = browseViewModel::editNative,
                 refreshSources = browseViewModel::refreshSources,
                 selectSources = browseViewModel::selectSources,
                 filterClick = browseViewModel::getSearchPage,
@@ -130,12 +132,15 @@ fun BrowseScreen(
         }
 
     val openTitle = rememberOpenTitle()
+    LaunchedEffect(browseScreenState.linkResult) {
+        browseScreenState.linkResult?.let(browseViewModel::consumeLink)?.let(openTitle)
+    }
     CompositionLocalProvider(
         LocalBrowseBadges provides
             org.nekomanga.presentation.components.badgeStyle(
                 browseScreenState.showSource,
-                (browseScreenState.selection.ifEmpty { browseScreenState.sourceNames.keys }).size >
-                    1,
+                if (browseScreenState.selection.isEmpty()) browseScreenState.multipleSources
+                else browseScreenState.selection.size > 1,
             ),
     ) {
         BrowseWrapper(
@@ -158,7 +163,11 @@ fun BrowseScreen(
             loadNextPage = browseViewModel::loadNextItems,
             retryClick = browseViewModel::retry,
             otherClick = browseViewModel::otherClick,
-            changeScreenType = browseViewModel::changeScreenType,
+            changeScreenType = { type ->
+                if (type == BrowseScreenType.Follows && !browseScreenState.isLoggedIn)
+                    onNavigateTo(Screens.Settings.Main(deepLink = Screens.Settings.MangaDex))
+                else browseViewModel.changeScreenType(type)
+            },
             randomClick = browseViewModel::randomManga,
         )
     }
@@ -360,16 +369,13 @@ private fun BrowseWrapper(
 
             // hide these on initial load
             if (!browseScreenState.hideFooterButton) {
-                val items =
-                    remember(browseScreenState.isLoggedIn) {
-                        listOf(BrowseScreenType.Homepage) +
-                            if (browseScreenState.isLoggedIn) {
-                                listOf(BrowseScreenType.Follows)
-                            } else {
-                                emptyList()
-                            } +
-                            listOf(BrowseScreenType.Filter)
-                    }
+                val items = remember {
+                    listOf(
+                        BrowseScreenType.Homepage,
+                        BrowseScreenType.Follows,
+                        BrowseScreenType.Filter,
+                    )
+                }
 
                 val selectedItem =
                     when (browseScreenType) {

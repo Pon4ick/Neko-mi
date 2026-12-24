@@ -46,6 +46,19 @@ class ReaderModeTest {
     }
 
     @Test
+    fun shortChaptersRequireEveryPageToBeTall() {
+        for (pageCount in 1..4) {
+            val detector = WebtoonPageDetector(5)
+            for (index in 0 until pageCount) {
+                assertEquals(index == pageCount - 1, detector.record(index, 800, 2400, pageCount))
+            }
+        }
+        val mixed = WebtoonPageDetector(5)
+        assertFalse(mixed.record(0, 800, 1200, pageCount = 2))
+        assertFalse(mixed.record(1, 800, 2400, pageCount = 2))
+    }
+
+    @Test
     fun honorsEachPageThreshold() {
         for (required in 1..5) {
             val detector = WebtoonPageDetector(required)

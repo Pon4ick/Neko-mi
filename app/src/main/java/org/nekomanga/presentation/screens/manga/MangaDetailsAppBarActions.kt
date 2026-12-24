@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaConstants
 import org.nekomanga.R
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
+import org.nekomanga.mi.bookmarks.pageBookmarksEnabled
 import org.nekomanga.presentation.components.AppBar
 import org.nekomanga.presentation.components.AppBarActions
 import org.nekomanga.presentation.components.UiText
@@ -12,15 +13,22 @@ import org.nekomanga.presentation.components.theme.ThemeColorState
 
 @Composable
 fun MangaDetailsAppBarActions(
+    bookmarks: () -> Unit,
     migrate: () -> Unit,
     chapterActions: MangaConstants.ChapterActions,
     themeColorState: ThemeColorState,
     chapters: List<ChapterItem>,
 ) {
+    val bookmarksEnabled = pageBookmarksEnabled()
     AppBarActions(
         themeColorState = themeColorState,
         actions =
-            listOf(
+            listOfNotNull(
+                AppBar.OverflowAction(
+                        title = UiText.StringResource(R.string.mi_pages),
+                        onClick = bookmarks,
+                    )
+                    .takeIf { bookmarksEnabled },
                 AppBar.OverflowAction(
                     title = UiText.StringResource(R.string.create_manga_folder),
                     onClick = { chapterActions.createMangaFolder() },

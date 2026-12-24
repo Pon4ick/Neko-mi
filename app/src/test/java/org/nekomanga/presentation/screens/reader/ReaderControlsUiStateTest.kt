@@ -233,14 +233,15 @@ class ReaderControlsUiStateTest {
     }
 
     @Test
-    fun `given default buildReaderBottomBarButtons, returns 10 buttons with correct ids and tooltips in order`() {
+    fun `given default buildReaderBottomBarButtons, returns 11 buttons with correct ids and tooltips in order`() {
         val buttons = buildReaderBottomBarButtons()
 
-        assertEquals(10, buttons.size)
+        assertEquals(11, buttons.size)
 
         val expectedIds =
             listOf(
                 ReaderBottomActionId.Chapters,
+                ReaderBottomActionId.PageBookmarks,
                 ReaderBottomActionId.Comments,
                 ReaderBottomActionId.WebView,
                 ReaderBottomActionId.ReadingMode,
@@ -255,6 +256,7 @@ class ReaderControlsUiStateTest {
         val expectedTooltips =
             listOf(
                 R.string.view_chapters,
+                R.string.mi_pages,
                 R.string.comments,
                 R.string.open_in_webview,
                 R.string.reading_mode,
@@ -275,6 +277,7 @@ class ReaderControlsUiStateTest {
         val buttons = buildReaderBottomBarButtons().associate { it.id to it.isVisible }
 
         assertTrue(buttons[ReaderBottomActionId.Chapters] == true)
+        assertTrue(buttons[ReaderBottomActionId.PageBookmarks] == true)
         assertTrue(buttons[ReaderBottomActionId.Comments] == true)
         assertTrue(buttons[ReaderBottomActionId.WebView] == true)
         assertFalse(buttons[ReaderBottomActionId.ReadingMode] == true)

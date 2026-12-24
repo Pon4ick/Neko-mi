@@ -1,5 +1,6 @@
 package org.nekomanga.presentation.screens.browse
 
+import android.os.Bundle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -85,6 +86,8 @@ class BrowseViewModel : ViewModel() {
     private val _browseScreenState =
         MutableStateFlow(
             BrowseScreenState(
+                showSource = preferences.showBrowseSourceBadges().get(),
+                multipleSources = SourceOptions(preferences.context).hasEnabledCatalog(),
                 isList = preferences.browseAsList().get(),
                 libraryEntryVisibility = preferences.browseDisplayMode().get(),
                 outlineCovers = libraryPreferences.outlineOnCovers().get(),
@@ -111,6 +114,12 @@ class BrowseViewModel : ViewModel() {
 
     private val _navigateEvent = Channel<NavigationEvent>(Channel.BUFFERED)
     val navigateEvent = _navigateEvent.receiveAsFlow()
+
+    fun initCatalog(key: String) {
+        if (_browseScreenState.value.deepLinkHandled) return
+        _browseScreenState.update { it.copy(deepLinkHandled = true) }
+        refreshSources(key)
+    }
 
     fun initSearch(titleQuery: String) {
         if (_browseScreenState.value.deepLinkHandled) return
@@ -150,20 +159,14 @@ class BrowseViewModel : ViewModel() {
 
     internal fun preview(id: Long) = session?.previews?.get(id) ?: homePreviews[id]
 
+    fun catalog(key: String) = active[key]?.source
+
+    fun editNative(key: String, values: Bundle) {
+        _browseScreenState.update { it.copy(nativeFilters = it.nativeFilters + (key to values)) }
+    }
+
     fun selectSources(keys: Set<String>) {
-        _browseScreenState.update { old ->
-            old.copy(
-                selection = keys,
-                filters =
-                    if (
-                        keys.isNotEmpty() &&
-                            DEX !in keys &&
-                            old.filters.queryMode != QueryType.Title
-                    )
-                        createInitialDexFilter("")
-                    else old.filters,
-            )
-        }
+        _browseScreenState.update { it.copy(selection = keys) }
     }
 
     fun refreshSources(open: String?) {
@@ -190,7 +193,16 @@ class BrowseViewModel : ViewModel() {
                 homePreviews = ConcurrentHashMap()
                 _browseScreenState.update { it.copy(homePageManga = emptyList()) }
             }
-            _browseScreenState.update { it.copy(sourceNames = names) }
+            _browseScreenState.update {
+                it.copy(
+                    sourceNames = names,
+                    multipleSources = names.size > 1,
+                    nativeFilters =
+                        it.nativeFilters.filterKeys { key ->
+                            active[key] != null && previous[key]?.version == active[key]?.version
+                        },
+                )
+            }
             val current = browseScreenState.value
             when {
                 open != null -> {
@@ -206,12 +218,19 @@ class BrowseViewModel : ViewModel() {
         }
     }
 
+    internal fun consumeLink(id: Long): Preview? {
+        if (browseScreenState.value.linkResult != id) return null
+        _browseScreenState.update { it.copy(linkResult = null) }
+        return preview(id)
+    }
+
     private fun stopBrowse() {
         pageJob?.cancel()
         session = null
         _browseScreenState.update {
             it.copy(
                 generation = it.generation + 1,
+                linkResult = null,
                 failed = emptySet(),
                 unsupported = emptySet(),
                 localTitleOrder = false,
@@ -690,7 +709,12 @@ class BrowseViewModel : ViewModel() {
     }
 
     fun resetFilter() {
-        _browseScreenState.update { it.copy(filters = createInitialDexFilter("")) }
+        _browseScreenState.update {
+            it.copy(
+                filters = createInitialDexFilter(""),
+                nativeFilters = it.nativeFilters - it.selection,
+            )
+        }
     }
 
     fun filterChanged(newFilter: Filter) {

@@ -113,6 +113,7 @@ fun CreateBackupDialog(
                     rowText = stringResource(R.string.mi_backup_neko_only),
                     checkedChange = { onToggleNekoOnly() },
                 )
+                Text(stringResource(R.string.mi_backup_extension_titles))
                 if (state.nekoOnly && excludedCount != null) {
                     Text(stringResource(R.string.mi_backup_excluded, excludedCount))
                 }

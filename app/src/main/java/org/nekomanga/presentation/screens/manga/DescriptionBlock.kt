@@ -81,6 +81,8 @@ fun DescriptionBlock(
     descriptionActions: MangaConstants.DescriptionActions,
 ) {
     if (!isInitialized) return
+    val hasDescription = description.isNotBlank()
+    if (!hasDescription && altTitles.isEmpty() && genres.isEmpty()) return
 
     val isTablet = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
 
@@ -107,14 +109,14 @@ fun DescriptionBlock(
             Modifier.fillMaxWidth()
                 .padding(horizontal = Size.medium)
                 .clickable(
-                    enabled = !isTablet,
+                    enabled = hasDescription && !isTablet,
                     onClick = expandCollapseClick,
                     indication = null, // No ripple effect
                     interactionSource = remember { MutableInteractionSource() },
                 ),
     ) {
         // Display Alt Titles and Genres first on tablet for a better layout
-        if (isExpanded && isTablet) {
+        if ((isExpanded || !hasDescription) && isTablet) {
             AltTitlesAndGenres(
                 altTitles = altTitles,
                 genres = genres,
@@ -131,35 +133,36 @@ fun DescriptionBlock(
 
         // Animated content for the description to smoothly transition between collapsed/expanded
         // states
-        AnimatedContent(
-            targetState = isExpanded,
-            label = "descriptionAnimation",
-            transitionSpec = {
-                // The animation for the new content entering the screen
-                val enter = fadeIn(animationSpec = tween(300))
+        if (hasDescription)
+            AnimatedContent(
+                targetState = isExpanded,
+                label = "descriptionAnimation",
+                transitionSpec = {
+                    // The animation for the new content entering the screen
+                    val enter = fadeIn(animationSpec = tween(300))
 
-                // The animation for the old content leaving the screen
-                val exit = fadeOut(animationSpec = tween(300))
+                    // The animation for the old content leaving the screen
+                    val exit = fadeOut(animationSpec = tween(300))
 
-                // Combine the enter and exit transitions and animate the size change
-                (enter togetherWith exit).using(SizeTransform(clip = true))
-            },
-        ) { expanded ->
-            if (expanded) {
-                SelectionContainer { MarkdownRender(markdownState = expandedMarkdownState) }
-            } else {
-                CollapsedDescription(markdownState = collapsedMarkdownState) {
-                    MoreLessButton(
-                        buttonColor = themeColorState.primaryColor,
-                        isMore = true,
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                    )
+                    // Combine the enter and exit transitions and animate the size change
+                    (enter togetherWith exit).using(SizeTransform(clip = true))
+                },
+            ) { expanded ->
+                if (expanded) {
+                    SelectionContainer { MarkdownRender(markdownState = expandedMarkdownState) }
+                } else {
+                    CollapsedDescription(markdownState = collapsedMarkdownState) {
+                        MoreLessButton(
+                            buttonColor = themeColorState.primaryColor,
+                            isMore = true,
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
                 }
             }
-        }
 
         // Display Alt Titles and Genres below the description on mobile
-        if (isExpanded && !isTablet) {
+        if ((isExpanded || !hasDescription) && !isTablet) {
             Gap(Size.tiny)
             AltTitlesAndGenres(
                 altTitles = altTitles,
@@ -173,11 +176,12 @@ fun DescriptionBlock(
                 genreLibrarySearch = descriptionActions.genreSearchLibrary,
             )
             Gap(Size.medium)
-            MoreLessButton(
-                buttonColor = themeColorState.primaryColor,
-                isMore = false,
-                modifier = Modifier.align(Alignment.End),
-            )
+            if (hasDescription)
+                MoreLessButton(
+                    buttonColor = themeColorState.primaryColor,
+                    isMore = false,
+                    modifier = Modifier.align(Alignment.End),
+                )
         }
     }
 }

@@ -221,8 +221,7 @@ fun MangaGridItem(
         Box(modifier = Modifier.padding(start = Size.extraTiny, top = Size.extraTiny)) {
             Box(
                 modifier =
-                    Modifier.clip(RoundedCornerShape(Shapes.coverRadius))
-                        .combinedClickable(
+                    Modifier.combinedClickable(
                             onClick = { onClick(displayManga.mangaId) },
                             onLongClick = { onLongClick(displayManga) },
                         )
@@ -294,9 +293,6 @@ fun MangaGridItem(
                 if (showStartReadingButton)
                     StartReadingButton(onStartReadingClick = onStartReadingClick)
             }
-            Box(Modifier.align(LocalBrowseBadges.current.position)) {
-                SourceBadge(displayManga, shouldOutlineCover)
-            }
         }
     }
 }
@@ -309,12 +305,20 @@ fun ComfortableGridItem(
     shouldOutlineCover: Boolean,
     dynamicCover: Boolean,
 ) {
-    MangaCover.Book.invoke(
-        artwork = manga.currentArtwork,
-        shouldOutlineCover = shouldOutlineCover,
-        dynamicCover = dynamicCover,
-        modifier = modifier,
-    )
+    Box {
+        MangaCover.Book.invoke(
+            artwork = manga.currentArtwork,
+            shouldOutlineCover = shouldOutlineCover,
+            dynamicCover = dynamicCover,
+            modifier = modifier,
+        )
+        Column(
+            Modifier.matchParentSize(),
+            verticalArrangement = Arrangement.Bottom,
+        ) {
+            SourceBadge(manga, shouldOutlineCover, onCover = true)
+        }
+    }
     MangaGridTitle(title = manga.getTitle(), hasSubtitle = subtitleText.isNotBlank())
 
     MangaGridSubtitle(subtitleText = subtitleText)
@@ -362,6 +366,7 @@ fun BoxScope.CompactGridItem(
                 isComfortable = false,
             )
             MangaGridSubtitle(subtitleText = subtitleText, isComfortable = false)
+            SourceBadge(manga, shouldOutlineCover, onCover = true)
         }
     }
 }

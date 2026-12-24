@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import org.nekomanga.data.extensions.ExtensionInstaller
 import org.nekomanga.data.extensions.ExtensionTitles
 import org.nekomanga.data.extensions.ExtensionTrust
+import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.data.extensions.sourceKey
 
 internal const val DEX = "MangaDex"
@@ -68,6 +69,9 @@ internal fun Context.activeCatalogs(previous: List<BrowseSource>): List<BrowseSo
             }
         }
         .distinctBy { it.key }
+        .also { catalogs ->
+            SourceOptions(this).badgeCatalogKeys = catalogs.mapTo(mutableSetOf()) { it.key }
+        }
 }
 
 internal fun MdSort.titleOrder() = this == MdSort.TitleDescending || this == MdSort.TitleAscending

@@ -144,25 +144,34 @@ private fun mainContent(
         remember(selectedScreen, developerMode, nekoMi, onNavigateClick) {
             buildList {
                 if (nekoMi) {
-                    MiSection.entries.forEach { section ->
-                        val page = Screens.Settings.NekoMiPage(section)
-                        add(
-                            SettingsMenuItem(
-                                labelText = UiText.StringResource(section.titleRes),
-                                icon =
-                                    when (section) {
-                                        MiSection.Appearance -> Icons.Outlined.Palette
-                                        MiSection.Performance -> Icons.Outlined.Speed
-                                        MiSection.Extensions -> Icons.Outlined.Extension
-                                        MiSection.Diagnostics -> Icons.Outlined.Troubleshoot
-                                        MiSection.Reader ->
-                                            Icons.AutoMirrored.Default.ChromeReaderMode
-                                    },
-                                isSelected = selectedScreen == page,
-                                onClick = { onNavigateClick(page) },
-                            ),
+                    listOf(
+                            MiSection.Extensions,
+                            MiSection.Sources,
+                            MiSection.Reader,
+                            MiSection.Appearance,
+                            MiSection.Performance,
+                            MiSection.Diagnostics,
                         )
-                    }
+                        .forEach { section ->
+                            val page = Screens.Settings.NekoMiPage(section)
+                            add(
+                                SettingsMenuItem(
+                                    labelText = UiText.StringResource(section.titleRes),
+                                    icon =
+                                        when (section) {
+                                            MiSection.Appearance -> Icons.Outlined.Palette
+                                            MiSection.Performance -> Icons.Outlined.Speed
+                                            MiSection.Extensions -> Icons.Outlined.Extension
+                                            MiSection.Sources -> Icons.Outlined.Public
+                                            MiSection.Diagnostics -> Icons.Outlined.Troubleshoot
+                                            MiSection.Reader ->
+                                                Icons.AutoMirrored.Default.ChromeReaderMode
+                                        },
+                                    isSelected = selectedScreen == page,
+                                    onClick = { onNavigateClick(page) },
+                                ),
+                            )
+                        }
                     return@buildList
                 }
                 add(

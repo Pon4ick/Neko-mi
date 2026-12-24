@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.utils.MdSort
 import eu.kanade.tachiyomi.util.lang.isUUID
 import jp.wasabeef.gap.Gap
@@ -65,20 +67,23 @@ import org.nekomanga.presentation.components.ButtonGroup
 import org.nekomanga.presentation.components.CheckboxRow
 import org.nekomanga.presentation.components.ExpandableRow
 import org.nekomanga.presentation.components.FilterChipWrapper
+import org.nekomanga.presentation.components.FilterSearchField
 import org.nekomanga.presentation.components.SearchFooter
 import org.nekomanga.presentation.components.ToolTipButton
-import org.nekomanga.presentation.components.TriStateFilterChip
 import org.nekomanga.presentation.components.dialog.SaveFilterDialog
 import org.nekomanga.presentation.components.theme.ThemeColorState
 import org.nekomanga.presentation.components.theme.defaultThemeColorState
 import org.nekomanga.presentation.screens.browse.DEX
 import org.nekomanga.presentation.screens.browse.SavedFilterUiModel
+import org.nekomanga.presentation.screens.browse.TagEditor
 import org.nekomanga.presentation.theme.Size
 
 @Composable
 fun FilterBrowseSheet(
     filters: DexFilters,
     sources: Map<String, String> = emptyMap(),
+    catalog: (String) -> Source? = { null },
+    nativeControls: @Composable (String) -> Unit = {},
     selection: Set<String> = emptySet(),
     selectSources: (Set<String>) -> Unit = {},
     filterClick: () -> Unit,
@@ -157,12 +162,7 @@ fun FilterBrowseSheet(
                         R.string.list_id
                     }
                 }
-            val items =
-                remember(dex) {
-                    if (dex)
-                        listOf(QueryType.Title, QueryType.Author, QueryType.Group, QueryType.List)
-                    else listOf(QueryType.Title)
-                }
+            val items = listOf(QueryType.Title, QueryType.Author, QueryType.Group, QueryType.List)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(Size.tiny),
                 horizontalArrangement = Arrangement.Center,
@@ -209,7 +209,7 @@ fun FilterBrowseSheet(
                     queryText = text
                     filterChanged(filters.query.copy(text = text))
                 },
-                search = { filterClick() },
+                search = { if (dex || !disabled) filterClick() },
             )
 
             if (sources.size > 1 || selection.isNotEmpty()) {
@@ -234,65 +234,65 @@ fun FilterBrowseSheet(
                     name = { sources[it] ?: all },
                 )
             }
-            if (dex) {
-                FilterRow(
-                    items = filters.originalLanguage.toList(),
-                    expanded = originalLanguageExpanded,
-                    disabled = disabled,
-                    headerClicked = { originalLanguageExpanded = !originalLanguageExpanded },
-                    headerRes = R.string.original_language,
-                    anyEnabled = filters.originalLanguage.any { it.state },
-                    onClick = { originalLanguage ->
-                        filterChanged(originalLanguage.copy(state = !originalLanguage.state))
-                    },
-                    selected = { originalLanguage -> originalLanguage.state },
-                    name = { originalLanguage -> originalLanguage.language.prettyPrint },
-                )
 
-                if (filters.contentRatingVisible) {
-                    FilterRow(
-                        items = filters.contentRatings.toList(),
-                        expanded = contentRatingExpanded,
-                        disabled = disabled,
-                        headerClicked = { contentRatingExpanded = !contentRatingExpanded },
-                        headerRes = R.string.content_rating,
-                        anyEnabled =
-                            filters.contentRatings.any {
-                                (it.rating.key in defaultContentRatings && !it.state) ||
-                                    it.rating.key !in defaultContentRatings && it.state
-                            },
-                        onClick = { rating -> filterChanged(rating.copy(state = !rating.state)) },
-                        selected = { rating -> rating.state },
-                        nameRes = { rating -> rating.rating.nameRes },
-                    )
-                }
+            FilterRow(
+                items = filters.originalLanguage.toList(),
+                expanded = originalLanguageExpanded,
+                disabled = disabled,
+                headerClicked = { originalLanguageExpanded = !originalLanguageExpanded },
+                headerRes = R.string.original_language,
+                anyEnabled = filters.originalLanguage.any { it.state },
+                onClick = { originalLanguage ->
+                    filterChanged(originalLanguage.copy(state = !originalLanguage.state))
+                },
+                selected = { originalLanguage -> originalLanguage.state },
+                name = { originalLanguage -> originalLanguage.language.prettyPrint },
+            )
 
+            if (filters.contentRatingVisible) {
                 FilterRow(
-                    items = filters.publicationDemographics.toList(),
-                    expanded = publicationDemographicExpanded,
+                    items = filters.contentRatings.toList(),
+                    expanded = contentRatingExpanded,
                     disabled = disabled,
-                    headerClicked = {
-                        publicationDemographicExpanded = !publicationDemographicExpanded
-                    },
-                    headerRes = R.string.publication_demographic,
-                    anyEnabled = filters.publicationDemographics.any { it.state },
-                    onClick = { demo -> filterChanged(demo.copy(state = !demo.state)) },
-                    selected = { demo -> demo.state },
-                    nameRes = { demo -> demo.demographic.nameRes },
-                )
-
-                FilterRow(
-                    items = filters.statuses.toList(),
-                    expanded = statusExpanded,
-                    disabled = disabled,
-                    headerClicked = { statusExpanded = !statusExpanded },
-                    headerRes = R.string.status,
-                    anyEnabled = filters.statuses.any { it.state },
-                    onClick = { status -> filterChanged(status.copy(state = !status.state)) },
-                    selected = { status -> status.state },
-                    nameRes = { status -> status.status.statusRes },
+                    headerClicked = { contentRatingExpanded = !contentRatingExpanded },
+                    headerRes = R.string.content_rating,
+                    anyEnabled =
+                        filters.contentRatings.any {
+                            (it.rating.key in defaultContentRatings && !it.state) ||
+                                it.rating.key !in defaultContentRatings && it.state
+                        },
+                    onClick = { rating -> filterChanged(rating.copy(state = !rating.state)) },
+                    selected = { rating -> rating.state },
+                    nameRes = { rating -> rating.rating.nameRes },
                 )
             }
+
+            FilterRow(
+                items = filters.publicationDemographics.toList(),
+                expanded = publicationDemographicExpanded,
+                disabled = disabled,
+                headerClicked = {
+                    publicationDemographicExpanded = !publicationDemographicExpanded
+                },
+                headerRes = R.string.publication_demographic,
+                anyEnabled = filters.publicationDemographics.any { it.state },
+                onClick = { demo -> filterChanged(demo.copy(state = !demo.state)) },
+                selected = { demo -> demo.state },
+                nameRes = { demo -> demo.demographic.nameRes },
+            )
+
+            FilterRow(
+                items = filters.statuses.toList(),
+                expanded = statusExpanded,
+                disabled = disabled,
+                headerClicked = { statusExpanded = !statusExpanded },
+                headerRes = R.string.status,
+                anyEnabled = filters.statuses.any { it.state },
+                onClick = { status -> filterChanged(status.copy(state = !status.state)) },
+                selected = { status -> status.state },
+                nameRes = { status -> status.status.statusRes },
+            )
+            val single = selection.singleOrNull()?.takeUnless { it == DEX }
             FilterRow(
                 items = filters.sort.toList(),
                 expanded = sortExpanded,
@@ -305,17 +305,19 @@ fun FilterBrowseSheet(
                 name = { sort -> sort.sort.displayName },
             )
 
-            if (dex) {
+            Column {
                 FilterTriStateRow(
-                    items = filters.tags.toList(),
+                    filters = filters,
+                    catalog = catalog,
+                    sources = sources.filterKeys { selection.isEmpty() || it in selection },
+                    filterChanged = filterChanged,
                     expanded = tagExpanded,
                     disabled = disabled,
                     headerClicked = { tagExpanded = !tagExpanded },
                     headerRes = R.string.tag,
-                    anyEnabled = filters.tags.any { it.state != ToggleableState.Off },
-                    toggleState = { newState, tag -> filterChanged(tag.copy(state = newState)) },
-                    selected = { tag -> tag.state },
-                    name = { tag -> tag.tag.prettyPrint },
+                    anyEnabled =
+                        filters.tags.any { it.state != ToggleableState.Off } ||
+                            filters.customTags.isNotEmpty(),
                 )
 
                 OtherRow(
@@ -334,6 +336,17 @@ fun FilterBrowseSheet(
                     filterClick = filterClick,
                 )
             }
+            if (selection.ifEmpty { sources.keys }.any { it != DEX })
+                Text(
+                    stringResource(R.string.mi_dex_filter_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            if (single != null) nativeControls(single)
+            if (!dex && disabled)
+                Text(
+                    stringResource(R.string.mi_dex_mode_required),
+                    color = MaterialTheme.colorScheme.error,
+                )
             Gap(Size.tiny)
 
             SavedFilters(
@@ -393,6 +406,7 @@ fun FilterBrowseSheet(
                 }
 
                 ElevatedButton(
+                    enabled = dex || !disabled,
                     onClick = filterClick,
                     shape = RoundedCornerShape(Size.extraLarge),
                     colors =
@@ -445,22 +459,27 @@ private fun <T> FilterRow(
         )
 
         AnimatedVisibility(visible = expanded, enter = slideEnter(), exit = slideExit()) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Size.small),
-                horizontalArrangement = Arrangement.spacedBy(Size.small, Alignment.Start),
-            ) {
-                items.forEach { item ->
-                    val itemName =
-                        when {
-                            nameRes != null -> stringResource(id = nameRes(item))
-                            name != null -> name(item)
-                            else -> ""
-                        }
-                    FilterChipWrapper(
-                        selected = selected(item),
-                        onClick = { onClick(item) },
-                        name = itemName,
-                    )
+            Column {
+                var query by rememberSaveable { mutableStateOf("") }
+                if (headerRes == R.string.original_language) FilterSearchField(query) { query = it }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Size.small),
+                    horizontalArrangement = Arrangement.spacedBy(Size.small, Alignment.Start),
+                ) {
+                    items.forEach { item ->
+                        val itemName =
+                            when {
+                                nameRes != null -> stringResource(id = nameRes(item))
+                                name != null -> name(item)
+                                else -> ""
+                            }
+                        if (!itemName.contains(query.trim(), true)) return@forEach
+                        FilterChipWrapper(
+                            selected = selected(item),
+                            onClick = { onClick(item) },
+                            name = itemName,
+                        )
+                    }
                 }
             }
         }
@@ -468,18 +487,17 @@ private fun <T> FilterRow(
 }
 
 @Composable
-private fun <T> FilterTriStateRow(
-    items: List<T>,
+private fun FilterTriStateRow(
+    filters: DexFilters,
+    catalog: (String) -> Source?,
+    sources: Map<String, String>,
+    filterChanged: (Filter) -> Unit,
     expanded: Boolean,
     disabled: Boolean,
     headerClicked: () -> Unit,
     anyEnabled: Boolean,
     @StringRes headerRes: Int,
-    toggleState: (ToggleableState, T) -> Unit,
-    selected: (T) -> ToggleableState,
     modifier: Modifier = Modifier,
-    nameRes: ((T) -> Int)? = null,
-    name: ((T) -> String)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         ExpandableRow(
@@ -493,24 +511,7 @@ private fun <T> FilterTriStateRow(
         )
 
         AnimatedVisibility(visible = expanded, enter = slideEnter(), exit = slideExit()) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Size.small),
-                horizontalArrangement = Arrangement.spacedBy(Size.small, Alignment.Start),
-            ) {
-                items.forEach { item ->
-                    val itemName =
-                        when {
-                            nameRes != null -> stringResource(id = nameRes(item))
-                            name != null -> name(item)
-                            else -> ""
-                        }
-                    TriStateFilterChip(
-                        state = selected(item),
-                        toggleState = { state -> toggleState(state, item) },
-                        name = itemName,
-                    )
-                }
-            }
+            TagEditor(filters, sources, catalog, filterChanged)
         }
     }
 }

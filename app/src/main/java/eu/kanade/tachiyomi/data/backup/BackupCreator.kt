@@ -84,10 +84,12 @@ class BackupCreator(val context: Context) {
 
             val compatible = !isAutoBackup && flags and BackupConst.NEKO_ONLY != 0
             val retained = if (compatible) emptyList() else appDatabase.transfers().retained()
+            val includePages = !compatible && flags and BACKUP_CHAPTER_MASK == BACKUP_CHAPTER
+            val owners = if (includePages) appDatabase.bookmarks().owners() else emptyList()
             val databaseManga =
                 if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0)
                     candidates.filter(SourceResolver::supportsDexAccount)
-                else (candidates + retained.map { it.toManga() }).distinctBy { it.id }
+                else (candidates + (retained + owners).map { it.toManga() }).distinctBy { it.id }
             if (databaseManga.isEmpty()) {
                 throw NoLibraryManga()
             }
@@ -117,6 +119,7 @@ class BackupCreator(val context: Context) {
                     BackupSources.export(appDatabase, bound),
                     links,
                     markers,
+                    miPages = if (includePages) appDatabase.bookmarks().export() else emptyList(),
                 )
         }
 

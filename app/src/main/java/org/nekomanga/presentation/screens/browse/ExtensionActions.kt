@@ -101,7 +101,7 @@ internal fun installedOrigins(entries: Collection<ExtensionIdentity>, saved: Map
         .toMap()
 
 @Composable
-internal fun rememberExtensionActions(): ExtensionActions {
+internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionActions {
     val context = LocalContext.current
     val installer = remember(context) { ExtensionInstaller(context.applicationContext) }
     val trust = remember(context) { ExtensionTrust(context.applicationContext) }
@@ -467,7 +467,6 @@ internal fun rememberExtensionActions(): ExtensionActions {
             back = { panel = Panel.Review(state.identity) },
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                var selected by remember(state) { mutableStateOf<Source?>(null) }
                 val disabled = remember(state) { SourceOptions(context).disabled }
                 Column(verticalArrangement = Arrangement.spacedBy(Size.tiny)) {
                     state.sources.forEachIndexed { index, source ->
@@ -477,7 +476,7 @@ internal fun rememberExtensionActions(): ExtensionActions {
                                 colors = extensionRowColors(),
                                 modifier =
                                     Modifier.clickable(enabled = enabled) {
-                                        selected = source
+                                        openCatalog(state.identity.sourceKey(source.id))
                                     },
                                 headlineContent = { Text(source.name) },
                                 supportingContent = {
@@ -489,9 +488,6 @@ internal fun rememberExtensionActions(): ExtensionActions {
                             )
                         }
                     }
-                }
-                selected?.let {
-                    ExtensionCatalog(it, state.identity.sourceKey(it.id)) { selected = null }
                 }
             }
         }

@@ -54,13 +54,15 @@ interface MangaDao {
 
     @Delete suspend fun deleteMangaList(mangaList: List<MangaEntity>)
 
-    @Query("DELETE FROM manga WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained)")
+    @Query(
+        "DELETE FROM manga WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained UNION SELECT owner FROM mi_pages)",
+    )
     suspend fun deleteAllNotInLibrary()
 
     @Query(
         """
         DELETE FROM manga
-        WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained) AND id NOT IN (
+        WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained UNION SELECT owner FROM mi_pages) AND id NOT IN (
             SELECT manga_id FROM chapters WHERE read = 1 OR last_page_read != 0
         )
     """,

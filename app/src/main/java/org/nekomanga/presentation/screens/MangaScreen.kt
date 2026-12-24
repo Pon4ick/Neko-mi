@@ -161,14 +161,19 @@ fun MangaScreen(
     var sources by rememberSaveable { mutableStateOf(false) }
     var manage by rememberSaveable { mutableStateOf(false) }
     if (sources && !screenState.general.firstLoad) {
+        val openCatalog: (String) -> Unit = { key ->
+            manage = false
+            sources = false
+            onNavigate(Screens.Browse(sourceKey = key))
+        }
         ExtensionSourcesSheet(
             targetKey = if (dex) MdConstants.name else options.key(sourceId) ?: sourceId.toString(),
             onClose = { sources = false },
             managingExtensions = manage,
-            onOpen = { sources = false },
+            onOpen = openCatalog,
             onManage = { manage = true },
         )
-        if (manage) ExtensionSheet { manage = false }
+        if (manage) ExtensionSheet(openCatalog) { manage = false }
     }
     val linkStore = remember { TitleLinkStore() }
     val id = mangaViewModel.mangaId
@@ -196,6 +201,7 @@ fun MangaScreen(
     val visible = combined?.state ?: screenState
     MangaScreenWrapper(
         themeColorState = linkTheme,
+        bookmarks = { onNavigate(Screens.Bookmarks(id)) },
         migrate = { migrating = true },
         customSources = { editor = true },
         linkedCount = linked?.group?.members?.count { it != id } ?: 0,
@@ -474,6 +480,7 @@ fun MangaScreen(
 @Composable
 private fun MangaScreenWrapper(
     themeColorState: ThemeColorState,
+    bookmarks: () -> Unit,
     migrate: () -> Unit,
     customSources: () -> Unit,
     linkedCount: Int,
@@ -637,6 +644,7 @@ private fun MangaScreenWrapper(
         snackbarHost = snackbarHost,
         topBar = {
             MangaScreenTopBar(
+                bookmarks = bookmarks,
                 migrate = migrate,
                 screenState = screenState,
                 chapterActions = chapterActions,

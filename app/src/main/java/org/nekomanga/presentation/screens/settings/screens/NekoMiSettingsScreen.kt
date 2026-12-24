@@ -1,17 +1,27 @@
 package org.nekomanga.presentation.screens.settings.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import kotlin.math.roundToInt
 import org.nekomanga.R
 import org.nekomanga.data.extensions.ExtensionUpdateWorker
 import org.nekomanga.data.extensions.MiOptions
 import org.nekomanga.domain.reader.ReaderPreferences
+import org.nekomanga.mi.health.HealthWorker
 import org.nekomanga.presentation.components.dialog.ConfirmationDialog
 import org.nekomanga.presentation.extensions.collectAsStateWithLifecycle
 import org.nekomanga.presentation.screens.Screens.Settings.MiSection
@@ -19,6 +29,7 @@ import org.nekomanga.presentation.screens.browse.CatalogRuntime
 import org.nekomanga.presentation.screens.settings.Preference
 import org.nekomanga.presentation.screens.settings.Preference.PreferenceItem
 import org.nekomanga.presentation.screens.settings.widgets.SearchTerm
+import org.nekomanga.presentation.theme.Size
 import tachiyomi.core.preference.Preference as Pref
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -29,6 +40,7 @@ internal val MiSection.titleRes: Int
             MiSection.Appearance -> R.string.appearance
             MiSection.Performance -> R.string.mi_performance
             MiSection.Extensions -> R.string.mi_extensions
+            MiSection.Sources -> R.string.mi_sources
             MiSection.Diagnostics -> R.string.mi_diagnostics
             MiSection.Reader -> R.string.reader
         }
@@ -55,6 +67,7 @@ internal class NekoMiSettingsScreen(
                     onDismiss = { tool = null },
                     onConfirm = {
                         options.reset()
+                        HealthWorker.schedule(preferences.context)
                         CatalogRuntime.clear()
                         schedule()
                         tool = null
@@ -79,23 +92,37 @@ internal class NekoMiSettingsScreen(
             )
         @Composable
         fun numbers(pref: Pref<Int>, id: Int, unit: Int?, vararg values: Int) =
-            PreferenceItem.ListPreference(
-                pref,
-                stringResource(id),
-                entries =
-                    values.toList().associateWith { v ->
-                        if (unit == null) v.toString() else stringResource(unit, v)
-                    },
-                enabled = pref !== options.hours || auto,
-                onValueChanged = { value ->
-                    if (pref === options.hours) {
-                        pref.set(value)
-                        schedule()
-                    }
-                    if (pref === options.cacheMinutes) CatalogRuntime.clear()
-                    pref !== options.hours
-                },
-            )
+            PreferenceItem.CustomPreference(stringResource(id)) {
+                val saved by pref.collectAsStateWithLifecycle()
+                val choices = (values.toList() + saved).distinct().sorted()
+                var index by remember(saved, choices) { mutableStateOf(choices.indexOf(saved)) }
+                val value = choices[index]
+                val label = stringResource(id)
+                val display = if (unit == null) value.toString() else stringResource(unit, value)
+                Column(Modifier.padding(horizontal = Size.medium, vertical = Size.small)) {
+                    Text(display)
+                    Slider(
+                        value = index.toFloat(),
+                        onValueChange = { index = it.roundToInt() },
+                        valueRange = 0f..choices.lastIndex.toFloat(),
+                        steps = choices.size - 2,
+                        enabled = pref !== options.hours || auto,
+                        modifier =
+                            Modifier.semantics {
+                                contentDescription = label
+                                stateDescription = display
+                            },
+                        onValueChangeFinished = {
+                            val selected = choices[index]
+                            if (saved != selected) {
+                                pref.set(selected)
+                                if (pref === options.hours) schedule()
+                                if (pref === options.cacheMinutes) CatalogRuntime.clear()
+                            }
+                        },
+                    )
+                }
+            }
         @Composable
         fun action(id: Int, summary: Int? = null) =
             PreferenceItem.TextPreference(
@@ -108,9 +135,28 @@ internal class NekoMiSettingsScreen(
             Preference.PreferenceGroup(stringResource(id), preferenceItems = items.toList())
         return with(options) {
             when (section) {
+                MiSection.Sources ->
+                    listOf(
+                        group(
+                            R.string.health_settings,
+                            toggle(
+                                healthOnOpen,
+                                R.string.health_on_open,
+                                R.string.health_on_open_info,
+                            ),
+                        ),
+                    )
                 MiSection.Reader -> {
                     val reader = remember { Injekt.get<ReaderPreferences>() }
                     listOf(
+                        group(
+                            R.string.general,
+                            toggle(
+                                reader.pageBookmarks(),
+                                R.string.mi_pages,
+                                R.string.mi_pages_summary,
+                            ),
+                        ),
                         group(
                             R.string.default_reading_mode,
                             toggle(
@@ -218,6 +264,11 @@ internal class NekoMiSettingsScreen(
                 MiSection.Extensions ->
                     listOf(
                         group(
+                            R.string.mi_catalog_settings,
+                            toggle(languagesOnly, R.string.mi_languages_only),
+                            toggle(unavailable, R.string.mi_unavailable_toggle),
+                        ),
+                        group(
                             R.string.mi_update_settings,
                             toggle(automatic, R.string.mi_auto, worker = true),
                             numbers(
@@ -232,11 +283,6 @@ internal class NekoMiSettingsScreen(
                             ),
                             toggle(notifications, R.string.mi_notify, worker = true),
                             toggle(wifi, R.string.mi_wifi, worker = true),
-                        ),
-                        group(
-                            R.string.mi_catalog_settings,
-                            toggle(languagesOnly, R.string.mi_languages_only),
-                            toggle(unavailable, R.string.mi_unavailable_toggle),
                         ),
                         group(
                             R.string.mi_security,
@@ -264,8 +310,13 @@ internal class NekoMiSettingsScreen(
         @Composable
         fun getSearchTerms(section: MiSection) =
             when (section) {
+                MiSection.Sources -> listOf(R.string.health_on_open)
                 MiSection.Reader ->
-                    listOf(R.string.detect_webtoon_pages, R.string.webtoon_page_threshold)
+                    listOf(
+                        R.string.mi_pages,
+                        R.string.detect_webtoon_pages,
+                        R.string.webtoon_page_threshold,
+                    )
                 MiSection.Appearance ->
                     listOf(
                         R.string.mi_library_source_badges,

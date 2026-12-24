@@ -121,6 +121,7 @@ import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.requestBookmark
 import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.screens.reader.NavigationRegionUiModel
 import org.nekomanga.presentation.screens.reader.ReaderChapterRowUiModel
@@ -396,7 +397,11 @@ constructor(
      * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
      * fetch the manga from the database and initialize the initial chapter.
      */
-    suspend fun init(mangaId: Long, initialChapterId: Long): Result<Boolean> {
+    suspend fun init(
+        mangaId: Long,
+        initialChapterId: Long,
+        bookmarkPage: Int? = null,
+    ): Result<Boolean> {
         if (!needsInit()) return Result.success(true)
         return withIOContext {
             try {
@@ -437,7 +442,17 @@ constructor(
                             sourceManager,
                         )
 
-                    loadChapter(loader!!, getChapterList().first { chapterId == it.chapter.id })
+                    val target =
+                        getChapterList().firstOrNull { chapterId == it.chapter.id }
+                            ?: error(context.getString(R.string.mi_page_missing))
+                    loadChapter(
+                        loader!!,
+                        target,
+                        bookmarkPage =
+                            bookmarkPage?.takeIf {
+                                chapterPageIndex < 0 && chapterId == initialChapterId
+                            },
+                    )
                     Result.success(true)
                 } else {
                     // Unlikely but okay
@@ -622,6 +637,7 @@ constructor(
         loader: ChapterLoader,
         chapter: ReaderChapter,
         navTarget: ChapterNavTarget = ChapterNavTarget.Resume,
+        bookmarkPage: Int? = null,
     ): ViewerChapters {
         val chapterList = getChapterList()
         val targetChapter = chapterList.find { it.chapter.id == chapter.chapter.id } ?: chapter
@@ -629,13 +645,20 @@ constructor(
 
         loader.loadChapter(targetChapter)
 
-        targetChapter.requestedPage =
-            navTarget.resolveRequestedPage(
-                pageCount = targetChapter.pages?.size ?: 0,
-                isRead = targetChapter.chapter.read,
-                lastPageRead = targetChapter.chapter.last_page_read,
-                pagesLeft = targetChapter.chapter.pages_left,
-            )
+        if (bookmarkPage != null) {
+            check(targetChapter.requestBookmark(bookmarkPage)) {
+                preferences.context.getString(R.string.mi_page_missing)
+            }
+            chapterPageIndex = bookmarkPage
+        } else {
+            targetChapter.requestedPage =
+                navTarget.resolveRequestedPage(
+                    pageCount = targetChapter.pages?.size ?: 0,
+                    isRead = targetChapter.chapter.read,
+                    lastPageRead = targetChapter.chapter.last_page_read,
+                    pagesLeft = targetChapter.chapter.pages_left,
+                )
+        }
 
         val chapterPos = chapterList.indexOf(targetChapter)
         val newChapters =

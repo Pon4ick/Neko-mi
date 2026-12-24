@@ -10,6 +10,10 @@ internal object SourceResolver {
         id in SourceManager.possibleIds ||
             (id == SourceManager.UNSET_SOURCE && MdUtil.isMangaUrl(url))
 
+    // Extension genres do not reliably carry the MangaDex long strip tag.
+    fun useWebtoonMargins(id: Long, url: String, longStrip: Boolean) =
+        !longStrip && isMangaDex(id, url)
+
     fun supportsDexAccount(manga: Manga) = isMangaDex(manga.source, manga.url)
 
     fun lookupUrls(id: Long, url: String, aliases: (String) -> List<String>) =

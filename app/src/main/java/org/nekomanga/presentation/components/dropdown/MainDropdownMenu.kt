@@ -3,6 +3,7 @@ package org.nekomanga.presentation.components.dropdown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import org.nekomanga.R
+import org.nekomanga.mi.bookmarks.pageBookmarksEnabled
 import org.nekomanga.presentation.components.Divider
 import org.nekomanga.presentation.components.NekoColors
 import org.nekomanga.presentation.components.UiText
@@ -31,13 +33,15 @@ fun MainDropdownMenu(
     incognitoModeEnabled: Boolean,
     incognitoModeClick: () -> Unit,
     settingsClick: () -> Unit,
+    bookmarksClick: () -> Unit,
     statsClick: () -> Unit,
     aboutClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
 
+    val bookmarksEnabled = pageBookmarksEnabled()
     val menuItems =
-        remember(incognitoModeEnabled) {
+        remember(incognitoModeEnabled, bookmarksEnabled) {
             val (incognitoText, incognitoIcon) =
                 if (incognitoModeEnabled) {
                     R.string.turn_off_incognito_mode to IncognitoOffIcon
@@ -45,13 +49,19 @@ fun MainDropdownMenu(
                     R.string.turn_on_incognito_mode to IncognitoIcon
                 }
 
-            listOf(
+            listOfNotNull(
                 DropdownMenuItem(
                     title = UiText.StringResource(incognitoText),
                     subtitle = UiText.StringResource(R.string.pauses_reading_history),
                     icon = incognitoIcon,
                     onClick = incognitoModeClick,
                 ),
+                DropdownMenuItem(
+                        title = UiText.StringResource(R.string.mi_pages),
+                        icon = Icons.Outlined.Bookmarks,
+                        onClick = bookmarksClick,
+                    )
+                    .takeIf { bookmarksEnabled },
                 DropdownMenuItem(
                     title = UiText.StringResource(R.string.settings),
                     icon = Icons.Outlined.Settings,

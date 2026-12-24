@@ -13,15 +13,14 @@ import kotlinx.coroutines.flow.merge
 internal class WebtoonPageDetector(private val required: Int) {
     private val tallPages = mutableSetOf<Int>()
 
-    fun record(index: Int, width: Int, height: Int): Boolean {
-        if (index in 0 until SAMPLE_SIZE && width > 0 && height >= 3L * width) {
+    fun record(index: Int, width: Int, height: Int, pageCount: Int = SAMPLE_SIZE): Boolean {
+        if (index in 0 until minOf(pageCount, SAMPLE_SIZE) && width > 0 && height >= 3L * width) {
             tallPages.add(index)
         }
-        return tallPages.size >= required
+        return pageCount > 0 && tallPages.size >= minOf(required, pageCount)
     }
 
     suspend fun detect(pages: List<ReaderPage>): Boolean {
-        if (pages.size < required) return false
         // Only observe the loader. Never enqueue a page for detection.
         val ready =
             pages.take(SAMPLE_SIZE).mapIndexed { index, page ->
@@ -34,7 +33,7 @@ internal class WebtoonPageDetector(private val required: Int) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             try {
                 page.stream?.invoke()?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                record(index, bounds.outWidth, bounds.outHeight)
+                record(index, bounds.outWidth, bounds.outHeight, pages.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

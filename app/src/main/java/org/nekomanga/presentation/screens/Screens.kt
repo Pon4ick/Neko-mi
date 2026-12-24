@@ -16,6 +16,8 @@ object Screens {
 
     @Serializable data class Loading(val showLoadingIndicator: Boolean) : Screen
 
+    @Serializable data class Bookmarks(val owner: Long? = null) : Screen
+
     @Serializable data object Stats : Screen
 
     @Serializable data object About : Screen
@@ -24,7 +26,8 @@ object Screens {
 
     @Serializable data class WebView(val title: String, val url: String) : Screen
 
-    @Serializable data class Browse(val title: String? = null) : Screen
+    @Serializable
+    data class Browse(val title: String? = null, val sourceKey: String? = null) : Screen
 
     @Serializable data class Manga(val mangaId: Long) : Screen
 
@@ -52,6 +55,7 @@ object Screens {
             Extensions,
             Diagnostics,
             Reader,
+            Sources,
         }
 
         @Serializable data object Categories : Screen
