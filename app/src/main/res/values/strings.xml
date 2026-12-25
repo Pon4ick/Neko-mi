@@ -10,8 +10,7 @@
     <string name="mi_repositories">Repositories</string>
     <string name="mi_add_repository">Add repository</string>
     <string name="mi_no_repositories">Add a repository to browse extensions and check for updates.</string>
-    <string name="mi_trusted">Trusted</string>
-    <string name="mi_untrusted">Not trusted</string>
+    <string name="mi_install_enable">Install and allow to run</string>
     <string name="mi_clear">Clear search</string>
     <string name="mi_page">Page %1$d</string>
     <string name="mi_source_settings">Source settings</string>
@@ -40,7 +39,7 @@
         <item>Chapters less than 4 days old are hidden</item><item>Главы новее 4 дней скрыты</item>
     </string-array>
     <string name="mi_repo_url">Repository URL</string>
-    <string name="mi_repo_help">Enter an HTTPS link to index.pb, index.json, index.min.json or repo.json. Adding a repository does not install or trust its packages.</string>
+    <string name="mi_repo_help">Enter an HTTPS link to index.pb, index.json, index.min.json or repo.json. Adding a repository does not install or enable its extensions.</string>
     <string name="mi_repo_invalid">Enter a valid HTTPS repository URL without credentials, query or fragment.</string>
     <string name="mi_repo_duplicate">This repository is already listed.</string>
     <string name="mi_repo_network">Could not download the index. Check the URL and connection.</string>
@@ -50,7 +49,8 @@
     <string name="mi_waiting">Waiting for download…</string>
     <string name="mi_download_failed">Could not download the APK. Check your connection and try again.</string>
     <string name="mi_downloading">Downloading…</string>
-    <string name="mi_progress">Downloading… %1$d%%</string>
+    <string name="mi_progress">%1$d%%</string>
+    <string name="mi_extension_details">Extension details</string>
     <string name="mi_installing">Installing…</string>
     <string name="mi_install_success">Extension installed</string>
     <string name="mi_install_error">Android could not install this extension.</string>
@@ -64,7 +64,7 @@
     <string name="mi_invalid_apk">Cannot use this APK. Check the package, version, signer and extension API (1.6). Maximum size: 64 MiB.</string>
     <string name="mi_failed_load">Could not load these sources. The extension may require unsupported APIs.</string>
     <string name="mi_identity">%1$s\n%2$s (%3$d)\n\nSHA-256\n%4$s</string>
-    <string name="mi_load_once">Trust and load once</string>
+    <string name="mi_load_once">Run once</string>
     <string name="mi_sources">Sources</string>
     <string name="mi_find_source">Search sources by name</string>
     <string name="mi_open_source">Open</string>
@@ -76,13 +76,13 @@
     <string name="mi_include">Include</string>
     <string name="mi_exclude">Exclude</string>
     <string name="mi_ignore">Ignore</string>
-    <string name="mi_no_trust">Open Extensions, choose the installed extension in its repository or Local, then select Trust and remember to show its sources here.</string>
+    <string name="mi_no_trust">Open Extensions, choose the installed extension in its repository or Local, then select Allow to run to show its sources here.</string>
     <string name="mi_source_failed">Could not load %1$s. Check the extension in its repository or Local.</string>
-    <string name="mi_remember">Trust and remember</string>
-    <string name="mi_revoke">Revoke trust</string>
-    <string name="mi_trust_note">Remembering allows this package and updates signed with this certificate to run whenever you open Sources.</string>
-    <string name="mi_trusted_note">Trusted on this device. Revoking trust prevents future automatic loads. Restart the app to stop already loaded code.</string>
-    <string name="mi_load_warning">Trusting this extension lets its code access Neko-mi data. Verify the package and certificate before continuing.</string>
+    <string name="mi_remember">Allow to run</string>
+    <string name="mi_revoke">Disable extension</string>
+    <string name="mi_trust_note">This permission also applies to updates signed with the same certificate.</string>
+    <string name="mi_trusted_note">Enabled on this device. After disabling, restart the app to stop any code already running.</string>
+    <string name="mi_load_warning">This extension runs inside Neko-mi and can access your app data. Only allow it if you recognize the publisher.</string>
     <string name="mi_loaded">Discovered sources</string>
     <string name="mi_install_failed">Android could not open the package installer.</string>
     <string name="mi_mismatch">Signer mismatch</string>
@@ -111,7 +111,7 @@
     <string name="mi_traffic">Cache and data usage</string>
     <string name="mi_update_settings">Extension updates</string>
     <string name="mi_catalog_settings">Catalog filters</string>
-    <string name="mi_security">Trust</string>
+    <string name="mi_security">Execution permissions</string>
     <string name="mi_tools">Source tools</string>
     <string name="mi_maintenance">Maintenance</string>
     <string name="mi_badge_language">Show language on source badges</string>
@@ -141,8 +141,8 @@
     <string name="mi_wifi">Only check automatically on Wi-Fi</string>
     <string name="mi_languages_only">Hide extensions outside device languages</string>
     <string name="mi_unavailable_toggle">Show unavailable and outdated extensions</string>
-    <string name="mi_manage_trust">Manage trusted extensions</string>
-    <string name="mi_revoke_prompt">Revoke trust for %1$s? To trust it again, review it in Browse.</string>
+    <string name="mi_manage_trust">Manage enabled extensions</string>
+    <string name="mi_revoke_prompt">Disable %1$s? You can enable it again in Browse.</string>
     <string name="mi_diagnostics">Diagnostics</string>
     <string name="mi_probe">Check extension sources</string>
     <string name="health_check">Check source</string>
@@ -200,7 +200,7 @@
     <string name="mi_errors">Extension error log</string>
     <string name="mi_log_info">This session only • Last 50 errors</string>
     <string name="mi_reset">Reset Neko-mi settings</string>
-    <string name="mi_reset_info">Restore defaults for badges, performance, sources and extensions? This keeps your library, repositories and trust decisions.</string>
+    <string name="mi_reset_info">Restore defaults for badges, performance, sources and extensions? This keeps your library, repositories and extension permissions.</string>
     <string name="mi_empty_list">No entries</string>
     <string name="mi_library_source_badges">Show source badges in Library</string>
     <string name="mi_library_source_badges_summary">Show the source name on manga covers in your library.</string>
@@ -282,10 +282,10 @@
     <string name="alt_latest">Latest chapter: %1$s</string>
     <string name="alt_latency">%1$s · %2$d ms</string>
     <string name="alt_open">Open title</string>
-    <string name="alt_open_error">Could not open this title. Check that the source is installed, trusted and enabled, then refresh the results.</string>
+    <string name="alt_open_error">Could not open this title. Check that the source is installed and enabled, then refresh the results.</string>
     <string name="alt_stale">Outdated result</string>
     <string name="alt_missing_filter">%1$s · Unavailable</string>
-    <string name="alt_provider_unavailable">Cannot verify the destination source. Check that it is installed, trusted and enabled, then retry.</string>
+    <string name="alt_provider_unavailable">Cannot verify the destination source. Check that it is installed and enabled, then retry.</string>
     <string name="alt_linked_destination">This title already belongs to a linked group. Choose another destination or unlink this title before migrating.</string>
     <string name="alt_compare">Compare chapters</string>
     <string name="alt_update">Refresh chapters</string>

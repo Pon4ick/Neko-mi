@@ -10,6 +10,11 @@ import org.nekomanga.domain.storage.StorageManager
 import uy.kohesive.injekt.injectLazy
 
 open class MangaImpl : Manga {
+    override var language: String? = null
+    override var originalLanguage: String? = null
+    override var externalLinks: List<SManga.ExternalLink> = emptyList()
+    override var extraInfo: List<SManga.ExtraInfo> = emptyList()
+    override var stats = SManga.Stats()
     override var banner: String? = null
     override var contentRating: SManga.ContentRating? = null
     override var readingMode: SManga.ReadingMode? = null
@@ -73,7 +78,20 @@ open class MangaImpl : Manga {
 
     override var missing_chapters: String? = null
 
+    private var sourceRating: SManga.Rating? = null
+
     override var rating: String? = null
+        set(value) {
+            field = value
+            sourceRating = null
+        }
+
+    override fun getRating(): SManga.Rating? = sourceRating
+
+    override fun setRating(value: SManga.Rating?) {
+        rating = value?.let { (it.score / 10.0).toString() }
+        sourceRating = value
+    }
 
     override var users: String? = null
 

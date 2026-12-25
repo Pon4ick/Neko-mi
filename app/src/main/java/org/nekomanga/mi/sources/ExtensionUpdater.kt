@@ -131,7 +131,10 @@ internal class ExtensionUpdater {
         name = release.name
         chapter_title = release.name
         chapter_number = release.chapter_number
-        chapter_txt = chapter_number.takeIf { it >= 0 }?.toString()?.removeSuffix(".0").orEmpty()
+        chapter_txt =
+            release.number?.takeUnless { it == "nan" || it == "-2" }
+                ?: chapter_number.takeIf { it >= 0 }?.toString()?.removeSuffix(".0").orEmpty()
+        vol = release.volume?.takeUnless { it == "nan" } ?: release.vol
         date_upload = release.date_upload
         scanlator = release.scanlator
         language = lang

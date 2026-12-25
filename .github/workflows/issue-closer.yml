@@ -1,14 +1,27 @@
-name: Close issues
+name: Close staged issues after a stable release
 on:
-  push:
-    tags:
-      - '*'
+  release:
+    types: [published]
+
+permissions:
+  issues: write
+
 jobs:
-  close_isssues:
-    name: Close old issues
+  close_issues:
+    if: github.event.release.prerelease == false && startsWith(github.event.release.tag_name, 'nekomi-')
     runs-on: ubuntu-latest
     steps:
-      - uses: nonproto/auto-closer@1.0.0
+      - name: Close issues staged for this release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          AC_LABEL: "staged for next release"
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^nekomi-[1-9][0-9]{0,9}-[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || exit 1
+          # Collect all pages before closing issues changes the result set.
+          issues=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/issues" \
+            -f state=open -f labels='staged for next release' -F per_page=100 \
+            --jq '.[] | select(.pull_request == null) | .number')
+          for number in $issues; do
+            gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f state=closed
+          done

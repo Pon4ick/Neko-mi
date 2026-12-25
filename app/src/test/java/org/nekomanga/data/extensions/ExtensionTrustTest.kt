@@ -41,6 +41,31 @@ class ExtensionTrustTest {
     }
 
     @Test
+    fun grantsOnlyExplicitConsentForTheConfirmedInstallation() {
+        val entry = approved.copy(firstInstallTime = 123)
+        fun outcome(
+            installed: ExtensionIdentity,
+            result: Int = Activity.RESULT_OK,
+            consent: Boolean = true,
+        ) =
+            installOutcome(
+                entry.installKey,
+                null,
+                result,
+                installed,
+                trusted = false,
+                allowRun = consent,
+            )
+        assertEquals(InstallOutcome.Enable, outcome(entry))
+        assertEquals(InstallOutcome.NeedsTrust, outcome(entry, consent = false))
+        assertEquals(InstallOutcome.NeedsTrust, outcome(entry, Activity.RESULT_CANCELED))
+        assertEquals(InstallOutcome.NeedsTrust, outcome(approved))
+        assertEquals(InstallOutcome.Failed, outcome(entry.copy(signer = "different")))
+        assertEquals(InstallOutcome.Failed, outcome(entry.copy(code = entry.code + 1)))
+        assertEquals(InstallOutcome.Failed, outcome(entry.copy(id = "other")))
+    }
+
+    @Test
     fun filtersUpdatesAcrossRepositories() {
         val pkg =
             ExtensionPackage("One", approved.id, "ru", "1.6.4", 106004, "one.apk", approved.signer)

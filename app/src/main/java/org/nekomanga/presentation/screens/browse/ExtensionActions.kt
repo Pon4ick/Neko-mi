@@ -13,15 +13,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import org.nekomanga.presentation.theme.Size
 
 internal data class ExtensionActions(
     val packages: Map<String, ExtensionIdentity>,
+    val open: (ExtensionIdentity) -> Unit,
     val review: (ExtensionIdentity) -> Unit,
     val remove: (ExtensionIdentity) -> Unit,
     val signerMismatch: () -> Unit,
@@ -78,6 +81,8 @@ internal data class ExtensionActions(
 
 private sealed interface Panel {
     data class Message(val text: Int) : Panel
+
+    data class Install(val apk: ExtensionArchive, val repository: String?) : Panel
 
     data class Review(val identity: ExtensionIdentity) : Panel
 
@@ -122,7 +127,11 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
     var revision by remember { mutableIntStateOf(0) }
     var previous by rememberSaveable { mutableStateOf<String?>(null) }
     var result by rememberSaveable { mutableStateOf<Int?>(null) }
-    var prompt by rememberSaveable { mutableStateOf<String?>(null) }
+    var allowRun by rememberSaveable { mutableStateOf(false) }
+    val reviewed =
+        remember(context) {
+            context.getSharedPreferences("extension_reviewed", Context.MODE_PRIVATE)
+        }
     val launchInstall =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             result = it.resultCode
@@ -183,8 +192,10 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                         outcome,
                         match,
                         match != null && match.id in trusted,
+                        allowRun,
                     )
                 when (status) {
+                    InstallOutcome.Enable,
                     InstallOutcome.Installed,
                     InstallOutcome.NeedsTrust -> {
                         val entry = requireNotNull(match)
@@ -194,13 +205,31 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                         }
                         Toast.makeText(context, R.string.mi_install_success, Toast.LENGTH_SHORT)
                             .show()
-                        if (status == InstallOutcome.NeedsTrust) prompt = expected
+                        if (status == InstallOutcome.Enable) {
+                            trust.remember(entry)
+                            trusted = trusted + entry.id
+                        }
+                        if (status == InstallOutcome.NeedsTrust) panel = Panel.Review(entry)
                     }
                     InstallOutcome.Cancelled ->
                         Toast.makeText(context, R.string.mi_cancelled, Toast.LENGTH_SHORT).show()
                     InstallOutcome.Failed -> panel = Panel.Message(R.string.mi_install_error)
                 }
                 pendingRepository = null
+                allowRun = false
+            }
+            if (pending == null && panel == null && job?.isActive != true) {
+                entries
+                    .firstOrNull {
+                        it.id !in trusted && reviewed.getString(it.id, null) != it.originKey
+                    }
+                    ?.let { panel = Panel.Review(it) }
+            }
+            val review = (panel as? Panel.Review)?.identity
+            reviewed.edit {
+                entries
+                    .filter { it.id in trusted || it == review }
+                    .forEach { putString(it.id, it.originKey) }
             }
         }
     }
@@ -226,6 +255,23 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                 }
         }
     }
+    fun launchInstaller(apk: ExtensionArchive, repository: String?, consent: Boolean) {
+        panel = null
+        previous = packages[apk.identity.id]?.installKey
+        pendingRepository = repository
+        pending = apk.identity.installKey
+        allowRun = consent
+        result = null
+        try {
+            launchInstall.launch(installer.installIntent(apk))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            pending = null
+            pendingRepository = null
+            allowRun = false
+            panel = Panel.Message(R.string.mi_install_failed)
+        }
+    }
     fun install(
         name: String?,
         repository: String? = null,
@@ -246,12 +292,14 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                             }
                         }
                     }
-                panel = null
-                previous = packages[apk.identity.id]?.installKey
-                pendingRepository = repository
-                pending = apk.identity.installKey
-                result = null
-                launchInstall.launch(installer.installIntent(apk))
+                val current = packages[apk.identity.id]
+                if (
+                    current != null &&
+                        trust.allows(current) &&
+                        current.signer == apk.identity.signer
+                ) {
+                    launchInstaller(apk, repository, consent = false)
+                } else panel = Panel.Install(apk, repository)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
@@ -260,12 +308,7 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                         if (name == null) R.string.mi_invalid_apk else R.string.mi_download_failed,
                     )
             } catch (_: Exception) {
-                panel =
-                    Panel.Message(
-                        if (pending == null) R.string.mi_invalid_apk
-                        else R.string.mi_install_failed,
-                    )
-                pending = null
+                panel = Panel.Message(R.string.mi_invalid_apk)
             }
         }
     }
@@ -274,7 +317,7 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
             if (uri != null) install(null) { installer.local(uri) }
         }
     fun requestRemoval(id: ExtensionIdentity) {
-        prompt = null
+
         runTask(R.string.mi_delete_failed) {
             val names =
                 if (!trust.allows(id)) emptyList()
@@ -293,7 +336,7 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
     }
     fun uninstall(id: ExtensionIdentity) {
         dismiss()
-        prompt = null
+
         try {
             context.startActivity(
                 Intent(Intent.ACTION_DELETE, Uri.fromParts("package", id.id, null)),
@@ -305,7 +348,7 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
         }
     }
     fun load(id: ExtensionIdentity, persist: Boolean) {
-        prompt = null
+
         if (persist) {
             trust.remember(id)
             trusted = trusted + id.id
@@ -313,9 +356,7 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
         runTask(R.string.mi_failed_load) { Panel.Sources(id, installer.discover(id)) }
     }
     val state = panel
-    val review =
-        (state as? Panel.Review)?.identity
-            ?: packages.values.firstOrNull { it.installKey == prompt }
+    val review = (state as? Panel.Review)?.identity ?: (state as? Panel.Install)?.apk?.identity
     if (pending != null || state is Panel.Transfer || state is Panel.Message) {
         val busy =
             pending != null ||
@@ -328,41 +369,53 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                 Toast.makeText(context, R.string.mi_cancelled, Toast.LENGTH_SHORT).show()
             dismiss()
         }
-        AlertDialog(
-            onDismissRequest = ::close,
-            title = {
-                Text(
-                    (state as? Panel.Transfer)?.name?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.mi_extensions),
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Size.small)) {
-                    Text(
-                        when {
-                            state is Panel.Message -> stringResource(state.text)
-                            state !is Panel.Transfer -> stringResource(R.string.mi_installing)
-                            state.name.isEmpty() -> stringResource(R.string.mi_inspect)
-                            state.waiting -> stringResource(R.string.mi_waiting)
-                            percent == null -> stringResource(R.string.mi_downloading)
-                            else -> stringResource(R.string.mi_progress, percent)
-                        },
-                    )
-                    if (percent != null)
-                        LinearWavyProgressIndicator(
-                            progress = { percent / 100f },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    else if (busy) ContainedLoadingIndicator()
+        if (busy) {
+            val label =
+                when {
+                    state is Panel.Message -> state.text
+                    state !is Panel.Transfer -> R.string.mi_installing
+                    state.name.isEmpty() -> R.string.mi_inspect
+                    state.waiting -> R.string.mi_waiting
+                    else -> R.string.mi_downloading
                 }
-            },
-            confirmButton = {
-                if (pending == null)
-                    TextButton(onClick = ::close) {
-                        Text(stringResource(if (busy) R.string.cancel else R.string.ok))
+            BasicAlertDialog(onDismissRequest = ::close) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(Size.large)) {
+                        Text(
+                            stringResource(label),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(bottom = Size.medium),
+                        )
+                        if (percent == null) {
+                            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearWavyProgressIndicator(
+                                progress = { percent / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                stringResource(R.string.mi_progress, percent),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = Size.tiny),
+                            )
+                        }
                     }
-            },
-        )
+                }
+            }
+        } else if (state is Panel.Message) {
+            AlertDialog(
+                onDismissRequest = ::close,
+                title = { Text(stringResource(R.string.mi_extensions)) },
+                text = { Text(stringResource(state.text)) },
+                confirmButton = {
+                    TextButton(onClick = ::close) { Text(stringResource(R.string.ok)) }
+                },
+            )
+        }
     } else if (state is Panel.Removal) {
         val id = state.identity
         AlertDialog(
@@ -398,12 +451,9 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
         )
     } else if (review != null) {
         val id = review
-        val approved = id.id in trusted
+        val approved = state is Panel.Review && id.id in trusted
         AlertDialog(
-            onDismissRequest = {
-                prompt = null
-                dismiss()
-            },
+            onDismissRequest = ::dismiss,
             title = { Text(id.name) },
             text = {
                 Column(
@@ -446,54 +496,74 @@ internal fun rememberExtensionActions(openCatalog: (String) -> Unit): ExtensionA
                 }
             },
             confirmButton = {
-                Button(onClick = { load(id, !approved) }) {
-                    Text(
-                        stringResource(if (approved) R.string.mi_sources else R.string.mi_remember),
-                    )
-                }
+                if (state is Panel.Install) {
+                    Button(
+                        onClick = { launchInstaller(state.apk, state.repository, consent = true) },
+                    ) {
+                        Text(stringResource(R.string.mi_install_enable))
+                    }
+                } else
+                    Button(onClick = { load(id, !approved) }) {
+                        Text(
+                            stringResource(
+                                if (approved) R.string.mi_sources else R.string.mi_remember,
+                            ),
+                        )
+                    }
             },
             dismissButton = {
-                TextButton(onClick = { requestRemoval(id) }) {
-                    Text(
-                        stringResource(R.string.mi_uninstall),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                if (!approved)
+                    TextButton(onClick = ::dismiss) { Text(stringResource(R.string.cancel)) }
+                else
+                    TextButton(onClick = { requestRemoval(id) }) {
+                        Text(
+                            stringResource(R.string.mi_uninstall),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
             },
         )
     } else if (state is Panel.Sources) {
-        ExtensionWindow(
-            stringResource(R.string.mi_loaded),
-            back = { panel = Panel.Review(state.identity) },
-        ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                val disabled = remember(state) { SourceOptions(context).disabled }
-                Column(verticalArrangement = Arrangement.spacedBy(Size.tiny)) {
-                    state.sources.forEachIndexed { index, source ->
-                        val enabled = state.identity.sourceKey(source.id) !in disabled
-                        ExtensionCard(index, state.sources.size) {
-                            ListItem(
-                                colors = extensionRowColors(),
-                                modifier =
-                                    Modifier.clickable(enabled = enabled) {
-                                        openCatalog(state.identity.sourceKey(source.id))
+        val disabled = remember(state) { SourceOptions(context).disabled }
+        val single = state.sources.singleOrNull()?.let { state.identity.sourceKey(it.id) }
+        if (single != null && single !in disabled && trust.allows(state.identity)) {
+            LaunchedEffect(state) {
+                panel = null
+                openCatalog(single)
+            }
+        } else
+            ExtensionWindow(
+                stringResource(R.string.mi_loaded),
+                back = ::dismiss,
+            ) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Size.tiny)) {
+                        state.sources.forEachIndexed { index, source ->
+                            val enabled = state.identity.sourceKey(source.id) !in disabled
+                            ExtensionCard(index, state.sources.size) {
+                                ListItem(
+                                    colors = extensionRowColors(),
+                                    modifier =
+                                        Modifier.clickable(enabled = enabled) {
+                                            openCatalog(state.identity.sourceKey(source.id))
+                                        },
+                                    headlineContent = { Text(source.name) },
+                                    supportingContent = {
+                                        Text("${source.lang.uppercase()} · ${source.id}")
                                     },
-                                headlineContent = { Text(source.name) },
-                                supportingContent = {
-                                    Text("${source.lang.uppercase()} · ${source.id}")
-                                },
-                                trailingContent = {
-                                    if (!enabled) Text(stringResource(R.string.mi_disabled))
-                                },
-                            )
+                                    trailingContent = {
+                                        if (!enabled) Text(stringResource(R.string.mi_disabled))
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
     }
     return ExtensionActions(
         packages = packages,
+        open = { if (trust.allows(it)) load(it, false) else panel = Panel.Review(it) },
         review = { panel = Panel.Review(it) },
         remove = ::requestRemoval,
         signerMismatch = { panel = Panel.Message(R.string.mi_mismatch_info) },

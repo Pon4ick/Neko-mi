@@ -56,6 +56,7 @@ kotlin-result-coroutines = { module = "com.michael-bull.kotlin-result:kotlin-res
 
 sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqliteVersion" }
 tachi-image-decoder = "com.github.nekomangaorg:image-decoder:60b5239029"
+quickjs = "com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597"
 tachi-source-api = "org.tachiyomi:source-api:1.1"
 tachi-directional-view-pager = "com.github.tachiyomiorg:DirectionalViewPager:1.0.0"
 tachi-unifile = "com.github.tachiyomiorg:unifile:a9de196cc7"

@@ -53,8 +53,8 @@ android {
         minSdk = AndroidConfig.minSdkVersion
         targetSdk = AndroidConfig.targetSdkVersion
         applicationId = "org.nekomanga.nekomi"
-        versionCode = 380901
-        versionName = "3.8.9.1"
+        versionCode = 380902
+        versionName = "3.8.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
 
@@ -73,6 +73,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "PUBLIC_RELEASES_ENABLED", "false")
             buildConfigField("String", "COMMIT_COUNT", "\"0\"")
             buildConfigField("String", "COMMIT_SHA", "\"debug\"")
             buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
@@ -80,6 +81,9 @@ android {
             proguardFiles("proguard-android-optimize.txt", "proguard-rules.pro")
         }
         getByName("release") {
+            val publicUpdates =
+                providers.gradleProperty("miPublicUpdates").orElse("false").get().toBooleanStrict()
+            buildConfigField("boolean", "PUBLIC_RELEASES_ENABLED", publicUpdates.toString())
             isShrinkResources = true
             isMinifyEnabled = true
             manifestPlaceholders["mangadexAuthRedirectUri"] = "mangadex-auth"
@@ -202,6 +206,7 @@ dependencies {
 
     // HTML parser
     implementation(libs.jsoup)
+    implementation(libs.quickjs)
     implementation(libs.rxjava)
 
     // Database

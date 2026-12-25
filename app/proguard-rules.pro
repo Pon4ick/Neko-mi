@@ -115,6 +115,11 @@
 ##---------------End: proguard configuration for kotlinx.serialization  ----------
 -keep class eu.kanade.tachiyomi.source.online.HttpSource { *; }
 -keep interface eu.kanade.tachiyomi.source.Source { *; }
+-keep class eu.kanade.tachiyomi.source.Source$DefaultImpls { *; }
+-keep class eu.kanade.tachiyomi.AppInfo { public *; }
+-keep class eu.kanade.tachiyomi.network.JavaScriptEngine { public *; }
+-keep class eu.kanade.tachiyomi.util.ImageDecoder { public *; }
+-keep class eu.kanade.tachiyomi.util.JsoupExtensionsKt { public *; }
 -keep interface eu.kanade.tachiyomi.source.SourceFactory { *; }
 -keep interface eu.kanade.tachiyomi.source.ConfigurableSource { *; }
 -keep class eu.kanade.tachiyomi.source.ConfigurableSource* { *; }

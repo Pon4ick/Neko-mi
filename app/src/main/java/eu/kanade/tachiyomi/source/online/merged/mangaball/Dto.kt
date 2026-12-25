@@ -77,7 +77,7 @@ class ChapterDto(
             this.name = nameParts.joinToString(" ")
             vol = volumeText.orEmpty()
             chapter_txt = numberText.orEmpty()
-            number?.let { chapter_number = it }
+            this@ChapterDto.number?.let { chapter_number = it }
             date_upload = parseDate(createdAt)
             scanlator =
                 listOfNotNull(

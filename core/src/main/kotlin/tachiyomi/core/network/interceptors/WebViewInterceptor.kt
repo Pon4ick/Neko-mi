@@ -14,6 +14,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import org.nekomanga.core.R
+import org.nekomanga.mi.compatibility.setSourceUserAgent
 import tachiyomi.core.util.system.DeviceUtil
 import tachiyomi.core.util.system.WebViewUtil
 import tachiyomi.core.util.system.setDefaultSettings
@@ -84,7 +85,7 @@ abstract class WebViewInterceptor(
             configure(this)
             setDefaultSettings()
             // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
-            settings.userAgentString = request.header("User-Agent") ?: defaultUserAgentProvider()
+            setSourceUserAgent(request.header("User-Agent") ?: defaultUserAgentProvider())
         }
     }
 }

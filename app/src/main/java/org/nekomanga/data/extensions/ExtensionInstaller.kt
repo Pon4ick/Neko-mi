@@ -42,6 +42,7 @@ internal data class ExtensionIdentity(
 
 internal enum class InstallOutcome {
     Installed,
+    Enable,
     NeedsTrust,
     Cancelled,
     Failed,
@@ -53,12 +54,18 @@ internal fun installOutcome(
     result: Int,
     installed: ExtensionIdentity?,
     trusted: Boolean,
+    allowRun: Boolean = false,
 ): InstallOutcome {
     // Some installers return RESULT_CANCELED even after Android replaces the package.
     if (
         installed?.installKey == expected && (result == Activity.RESULT_OK || previous != expected)
     ) {
-        return if (trusted) InstallOutcome.Installed else InstallOutcome.NeedsTrust
+        return when {
+            trusted -> InstallOutcome.Installed
+            allowRun && result == Activity.RESULT_OK && installed.firstInstallTime > 0 ->
+                InstallOutcome.Enable
+            else -> InstallOutcome.NeedsTrust
+        }
     }
     return if (result == Activity.RESULT_CANCELED) InstallOutcome.Cancelled
     else InstallOutcome.Failed

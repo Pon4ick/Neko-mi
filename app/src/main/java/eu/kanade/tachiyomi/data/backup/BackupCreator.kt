@@ -48,6 +48,7 @@ import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
 import org.nekomanga.mi.backup.BackupSources
 import org.nekomanga.mi.backup.Retention
+import org.nekomanga.mi.backup.rotateBackups
 import org.nekomanga.mi.linking.LinkBackup
 import org.nekomanga.mi.sources.SourceResolver
 import uy.kohesive.injekt.injectLazy
@@ -63,8 +64,6 @@ class BackupCreator(val context: Context) {
     internal val sourceManager: SourceManager by injectLazy()
     internal val trackManager: TrackManager by injectLazy()
     internal val storageManager: StorageManager by injectLazy()
-
-    private val MAX_AUTO_BACKUPS: Int = 6
 
     val parser = ProtoBuf
 
@@ -123,35 +122,36 @@ class BackupCreator(val context: Context) {
                 )
         }
 
-        var file: UniFile? = null
+        val data = checkNotNull(backup)
+        if (!isAutoBackup) return writeBackup(uri?.let { UniFile.fromUri(context, it) }, data)
+
+        val dir =
+            storageManager.getAutomaticBackupsDirectory()
+                ?: throw IllegalStateException("Couldn't create automatic backup folder")
+        val filename = Backup.getBackupFilename()
+        val previous =
+            dir.listFiles { _, name -> Backup.filenameRegex.matches(name) }?.filter { it.isFile }
+                ?: error("Couldn't list automatic backups")
+        return rotateBackups(
+            previous,
+            filename,
+            name = { it.name },
+            delete = { it.delete() },
+            onCleanupFailure = { TimberKt.w { "Could not remove an old automatic backup" } },
+        ) {
+            writeBackup(dir.createFile(filename), data)
+        }
+    }
+
+    private suspend fun writeBackup(target: UniFile?, backup: Backup): String {
+        val file = target ?: throw Exception("Couldn't create backup file")
         try {
-            file =
-                (if (isAutoBackup) {
-                    // Get dir of file and create
-                    val dir =
-                        storageManager.getAutomaticBackupsDirectory()
-                            ?: throw IllegalStateException(
-                                "Couldn't create automatic backup folder",
-                            )
-
-                    // Delete older backups
-                    dir.listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
-                        .orEmpty()
-                        .sortedByDescending { it.name }
-                        .drop(MAX_AUTO_BACKUPS - 1)
-                        .forEach { it.delete() }
-
-                    // Create new file to place backup
-                    dir.createFile(Backup.getBackupFilename())
-                } else {
-                    uri?.let { UniFile.fromUri(context, it) }
-                }) ?: throw Exception("Couldn't create backup file")
 
             if (!file.isFile) {
                 throw IllegalStateException("Failed to get handle on file")
             }
 
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup!!)
+            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
             if (byteArray.isEmpty()) {
                 throw IllegalStateException(context.getString(R.string.empty_backup_error))
             }
@@ -174,7 +174,7 @@ class BackupCreator(val context: Context) {
             return fileUri.toString()
         } catch (e: Exception) {
             TimberKt.e(e) { "error creating backup file" }
-            file?.delete()
+            file.delete()
             throw e
         }
     }

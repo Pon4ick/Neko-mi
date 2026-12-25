@@ -181,6 +181,9 @@ abstract class HttpSource : CatalogueSource {
         return GET(baseUrl + manga.url, headers)
     }
 
+    protected open suspend fun musicRequest(page: Page): Request =
+        GET(requireNotNull(page.musicKey), headers)
+
     protected open fun imageRequest(page: Page): Request {
         return GET(page.imageUrl!!, headers)
     }

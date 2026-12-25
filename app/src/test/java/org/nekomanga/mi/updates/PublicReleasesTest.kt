@@ -24,7 +24,13 @@ class PublicReleasesTest {
                 if (url.queryParameter("page") == "1") first
                 else "[${entry(33,draft=true)},${entry(2)}]"
             }
-        assertEquals(2, check(STABLE)?.code)
+        val stable = requireNotNull(check(STABLE))
+        assertEquals(2, stable.code)
+        assertEquals(
+            "https://github.com/Pon4ick/Neko-mi/releases/tag/nekomi-2-1.0.2",
+            stable.releaseLink,
+        )
+        assertEquals(PublicReleases.page(stable.code, stable.version), stable.releaseLink)
         assertEquals(32, check(PREVIEW)?.code)
         assertEquals(
             31,

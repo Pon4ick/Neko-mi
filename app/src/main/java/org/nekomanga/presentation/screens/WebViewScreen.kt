@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import org.nekomanga.BuildConfig
 import org.nekomanga.R
 import org.nekomanga.constants.Constants
+import org.nekomanga.mi.compatibility.setSourceUserAgent
 import org.nekomanga.mi.sources.SourceProfiles
 import org.nekomanga.presentation.components.scaffold.ChildScreenScaffold
 import org.nekomanga.presentation.screens.webview.WebviewTopBar
@@ -187,7 +188,7 @@ fun WebViewWrapper(
                         headers.entries
                             .firstOrNull { it.key.equals("user-agent", ignoreCase = true) }
                             ?.value ?: Constants.USER_AGENT
-                    webView.settings.userAgentString = userAgent
+                    webView.setSourceUserAgent(userAgent)
                 },
                 client = webClient,
                 onDispose = { webview ->

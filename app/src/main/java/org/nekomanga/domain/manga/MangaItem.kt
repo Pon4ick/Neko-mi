@@ -124,7 +124,7 @@ fun Manga.toMangaItem(): MangaItem {
         myAnimeListId = this.my_anime_list_id ?: "",
         mangaUpdatesId = this.manga_updates_id ?: "",
         animePlanetId = this.anime_planet_id ?: "",
-        externalLinks = this.getExternalLinks().toList(),
+        externalLinks = this.getNekoExternalLinks().toList(),
         filteredScanlators = ChapterUtil.getScanlators(this.filtered_scanlators).toList(),
         filteredLanguage = ChapterUtil.getLanguages(this.filtered_language).toList(),
         missingChapters = this.missing_chapters ?: "",

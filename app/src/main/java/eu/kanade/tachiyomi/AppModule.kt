@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.jobs.follows.FollowsSyncProcessor
 import eu.kanade.tachiyomi.jobs.library.LibraryRepairGate
 import eu.kanade.tachiyomi.jobs.library.LibraryRepairer
 import eu.kanade.tachiyomi.jobs.tracking.TrackSyncProcessor
+import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.services.NetworkServices
 import eu.kanade.tachiyomi.source.SourceManager
@@ -203,6 +204,7 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { WorkManager.getInstance(app) }
 
         addSingletonFactory { NetworkHelper(app) }
+        addSingletonFactory { JavaScriptEngine(app) }
 
         addSingletonFactory { NetworkServices() }
 

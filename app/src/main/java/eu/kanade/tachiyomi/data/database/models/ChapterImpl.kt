@@ -5,6 +5,9 @@ import kotlinx.serialization.json.JsonObject
 
 class ChapterImpl : Chapter {
     override var thumbnail: SChapter.Thumbnail? = null
+    override var contentAccess: SChapter.ContentAccess = SChapter.ContentAccess.Open
+    override var stats = SChapter.Stats()
+    override var note: String? = null
     override var hasMusic = false
     override var memo = JsonObject(emptyMap())
 

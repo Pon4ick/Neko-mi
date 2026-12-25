@@ -10,7 +10,7 @@ import eu.kanade.tachiyomi.data.external.DexApi
 import eu.kanade.tachiyomi.data.external.DexComments
 import eu.kanade.tachiyomi.data.external.EBookJapan
 import eu.kanade.tachiyomi.data.external.Engtl
-import eu.kanade.tachiyomi.data.external.ExternalLink
+import eu.kanade.tachiyomi.data.external.ExternalLink as NekoExternalLink
 import eu.kanade.tachiyomi.data.external.Kitsu
 import eu.kanade.tachiyomi.data.external.Mal
 import eu.kanade.tachiyomi.data.external.MangaBakaLink
@@ -177,15 +177,15 @@ interface Manga : SManga {
         return id!!.toMangaCacheKey()
     }
 
-    fun getAltTitles(): List<String> {
+    override fun getAltTitles(): List<String> {
         return alt_titles
             ?.split(ALT_TITLES_SEPARATOR)
             ?.filter { it.isNotBlank() }
             ?.filter { it != title } ?: emptyList()
     }
 
-    fun getExternalLinks(): List<ExternalLink> {
-        val list = mutableListOf<ExternalLink>()
+    fun getNekoExternalLinks(): List<NekoExternalLink> {
+        val list = mutableListOf<NekoExternalLink>()
         list.add(Dex(MdUtil.getMangaUUID(url)))
         list.add(DexApi(MdUtil.getMangaUUID(url)))
 

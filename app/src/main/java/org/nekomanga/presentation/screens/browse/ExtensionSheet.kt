@@ -3,6 +3,7 @@ package org.nekomanga.presentation.screens.browse
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 import coil3.compose.AsyncImage
@@ -670,24 +669,29 @@ private fun ExtensionPackageCard(
         when {
             installed == null -> null
             mismatch -> R.string.mi_mismatch
-            installed.id in actions.trusted -> R.string.mi_trusted
-            else -> R.string.mi_untrusted
+            installed.id !in actions.trusted -> R.string.mi_disabled
+            else -> null
         }
     ExtensionCard(0, 1) {
         ListItem(
             colors = extensionRowColors(),
             modifier =
-                Modifier.clickable {
-                    when {
-                        mismatch -> actions.signerMismatch()
-                        installed != null -> actions.review(installed)
-                        else -> download?.invoke()
-                    }
-                },
+                Modifier.combinedClickable(
+                        onLongClickLabel = stringResource(R.string.mi_extension_details),
+                        onLongClick = installed?.let { { actions.review(it) } },
+                        onClick = {
+                            when {
+                                mismatch -> actions.signerMismatch()
+                                installed != null -> actions.open(installed)
+                                else -> download?.invoke()
+                            }
+                        },
+                    )
+                    .padding(vertical = Size.small),
             leadingContent = {
                 ExtensionLogo(pkg?.icon, local = if (pkg == null) installed else null)
             },
-            headlineContent = { Text(entry.name) },
+            headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             supportingContent = {
                 Column {
                     val version =
@@ -695,39 +699,35 @@ private fun ExtensionPackageCard(
                         else installed?.version ?: pkg?.version
                     Text(
                         "$version · ${entry.language.uppercase()}",
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (status != null)
+                        Text(
+                            stringResource(status),
+                            style = MaterialTheme.typography.labelMedium,
+                            color =
+                                if (mismatch) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                 }
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (status != null)
-                        Text(
-                            stringResource(status),
-                            modifier = Modifier.widthIn(max = 86.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color =
-                                if (mismatch) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary,
+                    if (download != null && (installed == null || update))
+                        ToolTipButton(
+                            toolTipLabel =
+                                stringResource(
+                                    if (update) R.string.update else R.string.install,
+                                ),
+                            icon = Icons.Outlined.Download,
+                            onClick = download,
                         )
-                    Column {
-                        if (download != null && (installed == null || update))
-                            ToolTipButton(
-                                toolTipLabel =
-                                    stringResource(
-                                        if (update) R.string.update else R.string.install,
-                                    ),
-                                icon = Icons.Outlined.Download,
-                                onClick = download,
-                            )
-                        if (installed != null)
-                            ToolTipButton(
-                                toolTipLabel = stringResource(R.string.mi_uninstall),
-                                icon = Icons.Outlined.Delete,
-                                onClick = { actions.remove(installed) },
-                            )
-                    }
+                    if (installed != null)
+                        ToolTipButton(
+                            toolTipLabel = stringResource(R.string.mi_uninstall),
+                            icon = Icons.Outlined.Delete,
+                            onClick = { actions.remove(installed) },
+                        )
                 }
             },
         )

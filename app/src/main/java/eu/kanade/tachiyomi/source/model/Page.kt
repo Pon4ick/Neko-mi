@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 open class Page(
-    val index: Int,
+    open val index: Int,
     val url: String = "",
     var imageUrl: String? = null,
     val mangaDexChapterId: String = "",
@@ -19,6 +19,8 @@ open class Page(
         imageUrl: String? = null,
         uri: Uri? = null,
     ) : this(index, url, imageUrl, "", uri)
+
+    constructor() : this(url = "")
 
     var musicKey: String? = null
 

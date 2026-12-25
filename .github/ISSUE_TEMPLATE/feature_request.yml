@@ -1,5 +1,5 @@
 name: 🌟 Feature request
-description: Suggest a feature to improve Neko
+description: Suggest a feature to improve Neko-mi
 labels: [ feature ]
 body:
 
@@ -7,7 +7,7 @@ body:
     id: feature-description
     attributes:
       label: Describe your suggested feature
-      description: How can Neko be improved?
+      description: How can Neko-mi be improved?
       placeholder: |
         Example:
           "It should work like this..."
@@ -31,7 +31,7 @@ body:
           required: true
         - label: I have written a short but informative title.
           required: true
-        - label: I have updated the app to the newest version **[Latest](https://github.com/nekomangaorg/Neko/releases/latest)**.
+        - label: I checked the [Neko-mi releases](https://github.com/Pon4ick/Neko-mi/releases) for my channel.
           required: true
         - label: I have checked through the app settings for my feature.
           required: true

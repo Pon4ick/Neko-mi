@@ -15,6 +15,7 @@ import org.nekomanga.data.database.AppDatabase
 import org.nekomanga.data.database.mapper.toChapter
 import org.nekomanga.data.database.mapper.toManga
 import org.nekomanga.mi.backup.*
+import org.nekomanga.mi.bookmarks.BookmarkMigration
 import org.nekomanga.mi.linking.TitleGroup
 import org.nekomanga.mi.linking.groups
 import org.nekomanga.mi.migration.*
@@ -44,7 +45,7 @@ class TransferDatabaseTest {
                 .resolve("001.png")
         fun open() =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(TransferMigration)
+                .addMigrations(TransferMigration, BookmarkMigration)
                 .build()
         try {
             val saved =
@@ -96,13 +97,14 @@ class TransferDatabaseTest {
                     db.links().change(null, TitleGroup(listOf(old, new)))
                     db.inspect(file)
                 }
-            // Recreate the previous schema in this disposable database only.
+            // Recreate schema 48 in this disposable database only.
             SQLiteDatabase.openDatabase(
                     context.getDatabasePath(name).path,
                     null,
                     SQLiteDatabase.OPEN_READWRITE,
                 )
                 .use { sql ->
+                    sql.execSQL("DROP TABLE mi_pages")
                     sql.execSQL("DROP TABLE mi_retained")
                     sql.version = 48
                 }

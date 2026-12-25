@@ -8,9 +8,9 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.nekomanga.BuildConfig
 
-// Keep disabled until the owner opens the repository and reviews the release contract.
-internal const val PUBLIC_RELEASES_ENABLED = false
+internal val PUBLIC_RELEASES_ENABLED = BuildConfig.PUBLIC_RELEASES_ENABLED
 
 internal object PublicReleases {
     private const val REPOSITORY = "Pon4ick/Neko-mi"
@@ -19,6 +19,8 @@ internal object PublicReleases {
     private val tagPattern = Regex("nekomi-([1-9][0-9]{0,9})-([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
     private val json = Json { ignoreUnknownKeys = true }
     val origin = ROOT.toHttpUrl()
+
+    fun page(code: Int, version: String) = "$ROOT/tag/nekomi-$code-$version"
 
     @Serializable
     private data class Asset(
@@ -47,7 +49,7 @@ internal object PublicReleases {
                 version,
                 requireNotNull(notes),
                 asset.url,
-                "$ROOT/tag/$tag",
+                page(code.toInt(), version),
             )
         }
     }

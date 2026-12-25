@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import org.nekomanga.BuildConfig
 import org.nekomanga.R
 import org.nekomanga.mi.updates.PACKAGE
+import org.nekomanga.mi.updates.PublicReleases
 import org.nekomanga.mi.updates.UpdateFailure
 import org.nekomanga.mi.updates.UpdateFeed
 import org.nekomanga.mi.updates.updateChannel
@@ -89,6 +90,6 @@ const val GITHUB_REPO: String = "Pon4ick/Neko-mi"
 
 const val REPO_URL = "https://github.com/$GITHUB_REPO"
 
-const val RELEASE_URL = "https://github.com/$GITHUB_REPO/releases/tag/${BuildConfig.VERSION_NAME}"
+val RELEASE_URL = PublicReleases.page(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
 
 const val LATEST_COMMIT_URL = "https://github.com/$GITHUB_REPO/commits/main"
