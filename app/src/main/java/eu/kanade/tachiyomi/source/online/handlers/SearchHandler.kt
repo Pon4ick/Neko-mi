@@ -91,7 +91,14 @@ class SearchHandler {
             }
     }
 
-    suspend fun search(page: Int, filters: DexFilters): Result<MangaListPage, ResultError> {
+    suspend fun search(page: Int, filters: DexFilters): Result<MangaListPage, ResultError> =
+        search(page, filters, null)
+
+    internal suspend fun search(
+        page: Int,
+        filters: DexFilters,
+        onResponse: ((MangaListDto) -> Unit)?,
+    ): Result<MangaListPage, ResultError> {
         return withContext(Dispatchers.IO) {
             val queryParameters = mutableMapOf<String, Any>()
 
@@ -176,6 +183,7 @@ class SearchHandler {
                     val dates =
                         if (sortMode.sort.key == MdConstants.Sort.latest) chapterDates(response)
                         else emptyMap()
+                    onResponse?.invoke(response)
                     searchMangaParse(response, dates)
                 }
         }

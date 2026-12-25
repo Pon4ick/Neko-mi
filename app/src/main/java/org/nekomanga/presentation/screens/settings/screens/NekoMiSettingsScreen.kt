@@ -138,6 +138,14 @@ internal class NekoMiSettingsScreen(
                 MiSection.Sources ->
                     listOf(
                         group(
+                            R.string.general,
+                            toggle(
+                                alternativeSources,
+                                R.string.alt_title,
+                                R.string.alt_enabled_info,
+                            ),
+                        ),
+                        group(
                             R.string.health_settings,
                             toggle(
                                 healthOnOpen,
@@ -310,7 +318,7 @@ internal class NekoMiSettingsScreen(
         @Composable
         fun getSearchTerms(section: MiSection) =
             when (section) {
-                MiSection.Sources -> listOf(R.string.health_on_open)
+                MiSection.Sources -> listOf(R.string.alt_title, R.string.health_on_open)
                 MiSection.Reader ->
                     listOf(
                         R.string.mi_pages,

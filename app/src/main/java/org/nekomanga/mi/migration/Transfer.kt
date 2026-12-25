@@ -1,15 +1,21 @@
 package org.nekomanga.mi.migration
 
 import androidx.room.withTransaction
+import eu.kanade.tachiyomi.source.model.isMergedChapter
+import eu.kanade.tachiyomi.source.online.utils.FollowStatus
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.nekomanga.constants.MdConstants
 import org.nekomanga.data.database.AppDatabase
 import org.nekomanga.data.database.entity.*
+import org.nekomanga.data.database.mapper.toChapter
+import org.nekomanga.data.database.mapper.toManga
 import org.nekomanga.mi.backup.BackupSources
 import org.nekomanga.mi.backup.supportedServices
 import org.nekomanga.mi.linking.TitleGroup
 import org.nekomanga.mi.linking.groups
+import org.nekomanga.mi.sources.ChapterVisibility
+import org.nekomanga.mi.sources.SourceResolver
 
 internal data class Snapshot(
     val title: MangaEntity,
@@ -91,9 +97,20 @@ internal fun TitleGroup.migrate(old: Long, new: Long, keep: Boolean): TitleGroup
     )
 }
 
-internal suspend fun AppDatabase.plan(old: Long, new: Long): Transfer = withTransaction {
+internal suspend fun AppDatabase.plan(
+    old: Long,
+    new: Long,
+    providerKey: String? = null,
+): Transfer = withTransaction {
     val from = requireNotNull(mangaDao().getMangaById(old))
     val to = requireNotNull(mangaDao().getMangaById(new))
+    if (providerKey != null) {
+        // Read the binding in the same transaction as the preview or commit, not from the cache.
+        val bound =
+            if (SourceResolver.isMangaDex(to.source, to.url)) MdConstants.name
+            else sourceBindings().find(to.source)?.sourceKey
+        check(bound == providerKey)
+    }
     require(
         from.favorite &&
             BackupSources.identity(from.source, from.url).first !=
@@ -160,15 +177,52 @@ internal suspend fun TransferDao.addAssociations(
         insert(track.copy(id = 0, mangaId = id))
 }
 
+internal data class AlternativeGuard(
+    val source: Long,
+    val target: Long,
+    val eligible: Set<Long>,
+    val providerKey: String,
+    val replaceStatus: Boolean = false,
+)
+
+internal fun Transfer.availableDestination(): Map<Long, ChapterEntity> {
+    val owner = to.title.toManga()
+    return destinations.filterValues { row ->
+        val chapter = row.toChapter()
+        row.mangaId == to.title.id &&
+            !row.lockedForMigration() &&
+            !chapter.isMergedChapter() &&
+            ChapterVisibility.visible(owner, chapter)
+    }
+}
+
+internal val Transfer.protectStatus: Boolean
+    get() = to.title.favorite || to.title.followStatus != FollowStatus.UNFOLLOWED
+
+internal fun Transfer.resultStatus(options: Options, alternative: AlternativeGuard?): FollowStatus {
+    val canCopy =
+        if (alternative == null) !to.title.favorite || options.replace
+        else !protectStatus || alternative.replaceStatus
+    return if (options.status && canCopy) from.title.followStatus else to.title.followStatus
+}
+
 internal suspend fun AppDatabase.commitTransfer(
     preview: Transfer,
     pairs: Map<Long, Long>,
     options: Options,
+    alternative: AlternativeGuard? = null,
 ) = withTransaction {
     val (from, to, group) = preview
     val old = from.title.id
     val new = to.title.id
-    check(plan(old, new) == preview)
+    val current = plan(old, new, alternative?.providerKey)
+    check(current == preview)
+    if (alternative != null) {
+        check(old == alternative.source && new == alternative.target)
+        val eligible = current.availableDestination().keys
+        check(eligible.isNotEmpty() && eligible == alternative.eligible)
+        require(eligible.containsAll(pairs.values))
+    }
     require(
         pairs.values.distinct().size == pairs.size &&
             preview.affected.map { it.id }.toSet().containsAll(pairs.keys),
@@ -195,10 +249,7 @@ internal suspend fun AppDatabase.commitTransfer(
                 to.title.dateAdded?.takeIf { it > 0 }
                     ?: from.title.dateAdded
                     ?: System.currentTimeMillis(),
-            followStatus =
-                if (options.status && (!to.title.favorite || options.replace))
-                    from.title.followStatus
-                else to.title.followStatus,
+            followStatus = preview.resultStatus(options, alternative),
         ),
     )
     if (group != null) {

@@ -79,6 +79,7 @@ fun DescriptionBlock(
     isExpanded: Boolean,
     expandCollapseClick: () -> Unit,
     descriptionActions: MangaConstants.DescriptionActions,
+    belowTags: @Composable () -> Unit = {},
 ) {
     if (!isInitialized) return
     val hasDescription = description.isNotBlank()
@@ -104,19 +105,18 @@ fun DescriptionBlock(
             immediate = true,
         )
 
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = Size.medium)
-                .clickable(
-                    enabled = hasDescription && !isTablet,
-                    onClick = expandCollapseClick,
-                    indication = null, // No ripple effect
-                    interactionSource = remember { MutableInteractionSource() },
-                ),
-    ) {
-        // Display Alt Titles and Genres first on tablet for a better layout
-        if ((isExpanded || !hasDescription) && isTablet) {
+    val toggle =
+        if (hasDescription && !isTablet) {
+            Modifier.clickable(
+                onClick = expandCollapseClick,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            )
+        } else Modifier
+    val section = Modifier.fillMaxWidth().padding(horizontal = Size.medium).then(toggle)
+    val tags: @Composable () -> Unit = {
+        Column(section) {
+            if (!isTablet) Gap(Size.tiny)
             AltTitlesAndGenres(
                 altTitles = altTitles,
                 genres = genres,
@@ -130,12 +130,19 @@ fun DescriptionBlock(
             )
             Gap(Size.medium)
         }
+        // Keep the slot outside the description tap target.
+        if (hasDescription) belowTags()
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        if ((isExpanded || !hasDescription) && isTablet) tags()
 
         // Animated content for the description to smoothly transition between collapsed/expanded
         // states
         if (hasDescription)
             AnimatedContent(
                 targetState = isExpanded,
+                modifier = section,
                 label = "descriptionAnimation",
                 transitionSpec = {
                     // The animation for the new content entering the screen
@@ -163,25 +170,16 @@ fun DescriptionBlock(
 
         // Display Alt Titles and Genres below the description on mobile
         if ((isExpanded || !hasDescription) && !isTablet) {
-            Gap(Size.tiny)
-            AltTitlesAndGenres(
-                altTitles = altTitles,
-                genres = genres,
-                currentTitle = title,
-                shouldWrap = wrapAltTitles,
-                themeColorState = themeColorState,
-                altTitleClick = descriptionActions.altTitleClick,
-                resetClick = descriptionActions.altTitleResetClick,
-                genreSearch = descriptionActions.genreSearch,
-                genreLibrarySearch = descriptionActions.genreSearchLibrary,
-            )
-            Gap(Size.medium)
-            if (hasDescription)
-                MoreLessButton(
-                    buttonColor = themeColorState.primaryColor,
-                    isMore = false,
-                    modifier = Modifier.align(Alignment.End),
-                )
+            tags()
+            if (hasDescription) {
+                Box(section) {
+                    MoreLessButton(
+                        buttonColor = themeColorState.primaryColor,
+                        isMore = false,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
         }
     }
 }

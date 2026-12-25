@@ -67,6 +67,7 @@ fun MangaDetailsHeader(
     descriptionActions: DescriptionActions,
     informationActions: InformationActions,
     onQuickReadClick: (() -> Unit)?,
+    belowTags: @Composable () -> Unit = {},
 ) {
     CompositionLocalProvider(
         LocalRippleConfiguration provides themeColorState.rippleConfiguration,
@@ -218,6 +219,7 @@ fun MangaDetailsHeader(
                             isDescriptionManuallyExpanded = !isDescriptionManuallyExpanded
                         },
                         descriptionActions = descriptionActions,
+                        belowTags = belowTags,
                     )
                     if (!isTablet && onQuickReadClick != null) {
                         QuickReadButton(

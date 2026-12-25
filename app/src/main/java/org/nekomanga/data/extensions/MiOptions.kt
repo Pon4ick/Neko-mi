@@ -24,6 +24,7 @@ internal class MiOptions(helper: PreferencesHelper = Injekt.get()) {
     val languagesOnly = store.getBoolean("mi_extension_languages", false)
     val unavailable = store.getBoolean("mi_extension_unavailable", true)
 
+    val alternativeSources = store.getBoolean("mi_alternative_sources", true)
     val healthOnOpen = store.getBoolean("mi_health_on_open", false)
     val healthHours = store.getInt("mi_health_hours", 0)
     val healthWifi = store.getBoolean("mi_health_wifi", true)
@@ -49,6 +50,7 @@ internal class MiOptions(helper: PreferencesHelper = Injekt.get()) {
             wifi,
             languagesOnly,
             unavailable,
+            alternativeSources,
             healthOnOpen,
             healthHours,
             healthWifi,

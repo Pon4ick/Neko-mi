@@ -84,6 +84,8 @@ import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.domain.snackbar.SnackbarColor
+import org.nekomanga.mi.alternatives.alternativeSources
+import org.nekomanga.mi.alternatives.alternativeSourcesEnabled
 import org.nekomanga.mi.linking.LinkControls
 import org.nekomanga.mi.linking.TitleLinkStore
 import org.nekomanga.mi.linking.byOwner
@@ -182,8 +184,12 @@ fun MangaScreen(
             .collectAsStateWithLifecycle(initialValue = null)
     val linked = membership.value?.getOrNull()
     var migrating by rememberSaveable(id) { mutableStateOf(false) }
-    if (migrating && membership.value != null)
-        MigrationSheet(id, linkStore, linked) { migrating = false }
+    var destination by rememberSaveable(id) { mutableStateOf<Pair<Long, String>?>(null) }
+    if ((migrating || destination != null) && membership.value != null)
+        MigrationSheet(id, linkStore, linked, destination) {
+            migrating = false
+            destination = null
+        }
     var editor by rememberSaveable(id) { mutableStateOf(false) }
     var query by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val linkTheme =
@@ -203,6 +209,18 @@ fun MangaScreen(
         themeColorState = linkTheme,
         bookmarks = { onNavigate(Screens.Bookmarks(id)) },
         migrate = { migrating = true },
+        alternatives =
+            if (alternativeSourcesEnabled()) {
+                alternativeSources(
+                    id,
+                    screenState.manga.dynamicCovers,
+                    screenState.manga.inLibrary,
+                    open = { onNavigate(Screens.Manga(it)) },
+                    migrate = { target, provider -> destination = target to provider },
+                )
+            } else {
+                {}
+            },
         customSources = { editor = true },
         linkedCount = linked?.group?.members?.count { it != id } ?: 0,
         linkedSources = combined?.let { group -> { group.filters(linkTheme) } },
@@ -482,6 +500,7 @@ private fun MangaScreenWrapper(
     themeColorState: ThemeColorState,
     bookmarks: () -> Unit,
     migrate: () -> Unit,
+    alternatives: @Composable () -> Unit,
     customSources: () -> Unit,
     linkedCount: Int,
     linkedSources: (@Composable () -> Unit)?,
@@ -694,7 +713,15 @@ private fun MangaScreenWrapper(
                     descriptionActions = descriptionActions,
                     informationActions = informationActions,
                     onQuickReadClick = chapterActions.openNext,
+                    belowTags = alternatives,
                 )
+                if (
+                    isInitialized &&
+                        !screenState.general.isSearching &&
+                        headerState.manga.currentDescription.isBlank()
+                ) {
+                    alternatives()
+                }
             },
         ) {
             if (isInitialized) {
