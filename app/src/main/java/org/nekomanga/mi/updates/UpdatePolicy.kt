@@ -10,6 +10,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.nekomanga.BuildConfig
 import org.nekomanga.R
 import tachiyomi.core.network.await
 
@@ -18,7 +19,7 @@ internal const val STABLE = "stable"
 internal const val PREVIEW = "preview"
 
 internal fun PreferencesHelper.updateChannel() =
-    preferenceStore.getString("mi_update_channel", STABLE)
+    preferenceStore.getString("mi_update_channel", if (BuildConfig.IS_PREVIEW) PREVIEW else STABLE)
 
 @Serializable
 internal data class MiRelease(

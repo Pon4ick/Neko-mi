@@ -142,3 +142,5 @@
 -keep class tachiyomi.core.network.interceptors.CloudflareInterceptor { *; }
 -keep class okhttp3.brotli.** { *; }
 -keep class okhttp3.zstd.** { *; }
+# InkStory calls the Okio facade directly from its own DEX.
+-keep class com.squareup.zstd.okio.OkioZstd { public static *; }
