@@ -76,6 +76,7 @@ import org.nekomanga.presentation.theme.ThemedPreviews
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderAppBar(
+    bookmarkAction: @Composable () -> Unit,
     title: String,
     subtitle: String,
     onBack: () -> Unit,
@@ -102,6 +103,7 @@ fun ReaderAppBar(
             onTitleClick = onMangaClick,
             incognitoMode = false,
             actions = {
+                bookmarkAction()
                 if (showShiftDoublePage && shiftDoublePageIconRes != null) {
                     ToolTipButton(
                         toolTipLabel = stringResource(R.string.shift_one_page_over),

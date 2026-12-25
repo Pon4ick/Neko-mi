@@ -24,6 +24,9 @@ interface MangaDao {
     @Query("SELECT * FROM manga WHERE id IN (:ids)")
     suspend fun getMangaByIds(ids: List<Long>): List<MangaEntity>
 
+    @Query("SELECT url FROM manga WHERE source = :sourceId AND favorite = 1")
+    fun observeFavoriteUrls(sourceId: Long): Flow<List<String>>
+
     @Query("SELECT * FROM manga WHERE url = :url AND source = :sourceId")
     suspend fun getMangaByUrlAndSourceSync(url: String, sourceId: Long): MangaEntity?
 
@@ -51,12 +54,15 @@ interface MangaDao {
 
     @Delete suspend fun deleteMangaList(mangaList: List<MangaEntity>)
 
-    @Query("DELETE FROM manga WHERE favorite = 0") suspend fun deleteAllNotInLibrary()
+    @Query(
+        "DELETE FROM manga WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained UNION SELECT owner FROM mi_pages)",
+    )
+    suspend fun deleteAllNotInLibrary()
 
     @Query(
         """
         DELETE FROM manga
-        WHERE favorite = 0 AND id NOT IN (
+        WHERE favorite = 0 AND id NOT IN (SELECT owner FROM mi_retained UNION SELECT owner FROM mi_pages) AND id NOT IN (
             SELECT manga_id FROM chapters WHERE read = 1 OR last_page_read != 0
         )
     """,

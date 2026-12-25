@@ -124,11 +124,12 @@ class ChapterDto(
 
         return SChapter.create().apply {
             url = "$slug/$id"
-            chapter_number = number
+            chapter_number = this@ChapterDto.number
             vol = parsedName.vol ?: ""
             // "Extra 1", "Afterword" or "Volume 5" give no chapter number. Atsumaru's own number
             // keeps them beside the chapters they came out with in the smart order.
-            chapter_txt = parsedName.chapterNum ?: "Ch." + cleanNumber(number.toString())
+            chapter_txt =
+                parsedName.chapterNum ?: "Ch." + cleanNumber(this@ChapterDto.number.toString())
             name = parsedName.formattedName
             scanlator = scanlatorList.joinToString(Constants.SCANLATOR_SEPARATOR)
             date?.let { date_upload = parseDate(it) }

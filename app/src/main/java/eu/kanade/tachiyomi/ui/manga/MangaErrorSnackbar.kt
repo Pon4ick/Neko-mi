@@ -15,6 +15,7 @@ internal fun MangaResult.Error.toSnackbarState(
     openMergeSettings: () -> Unit,
 ): SnackbarState {
     val state = SnackbarState(message = text, messageRes = id, snackBarColor = snackbarColor)
+
     if (!localNetworkHint) return state
     return state.copy(
         actionLabelRes = R.string.local_network_access_allow,

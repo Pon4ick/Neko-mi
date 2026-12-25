@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -157,8 +158,12 @@ import org.nekomanga.domain.manga.hideChapterTitle
 import org.nekomanga.domain.manga.isLongStrip
 import org.nekomanga.domain.manga.orientationType
 import org.nekomanga.domain.manga.readingModeType
+import org.nekomanga.domain.manga.toManga
 import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.ReaderBookmarkAction
+import org.nekomanga.mi.sources.SourceLinks
+import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.components.icons.BookOpenSplit
 import org.nekomanga.presentation.components.icons.BookOpenVariant
 import org.nekomanga.presentation.components.icons.SinglePage
@@ -315,6 +320,7 @@ class ReaderActivity : BaseMainActivity() {
     private var snackbar: Snackbar? = null
 
     private var intentPageNumber: Int? = null
+    private var bookmarkPages by mutableStateOf<List<ReaderPage>>(emptyList())
 
     var isLoading = false
 
@@ -349,6 +355,7 @@ class ReaderActivity : BaseMainActivity() {
     }
 
     companion object {
+        private const val BOOKMARK_PAGE = "bookmark_page"
 
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
@@ -361,11 +368,21 @@ class ReaderActivity : BaseMainActivity() {
             return newIntent(context, manga.id, chapter.id)
         }
 
-        fun newIntent(context: Context, mangaId: Long?, chapterId: Long?): Intent {
+        fun newIntent(
+            context: Context,
+            mangaId: Long?,
+            chapterId: Long?,
+            bookmarkPage: Int? = null,
+        ): Intent {
             val intent = Intent(context, ReaderActivity::class.java)
             intent.putExtra("manga", mangaId)
             intent.putExtra("chapter", chapterId)
-            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (bookmarkPage == null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            } else {
+                // Keep the originating reader and its exact scroll position on the back stack.
+                intent.putExtra(BOOKMARK_PAGE, bookmarkPage)
+            }
             return intent
         }
     }
@@ -773,7 +790,12 @@ class ReaderActivity : BaseMainActivity() {
                         onDismiss = viewModel::dismissNavigationOverlay,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    val bookmarksEnabled by
+                        readerPreferences.pageBookmarks().preferenceCollectAsStateWithLifecycle()
                     ReaderAppBar(
+                        bookmarkAction = {
+                            if (bookmarksEnabled) ReaderBookmarkAction(bookmarkPages)
+                        },
                         title =
                             state.manga?.userTitle?.takeIf { it.isNotBlank() }
                                 ?: state.manga?.title
@@ -918,6 +940,7 @@ class ReaderActivity : BaseMainActivity() {
 
                     val bottomButtons =
                         remember(
+                            bookmarksEnabled,
                             isChaptersVisible,
                             isCommentsVisible,
                             isWebViewVisible,
@@ -937,6 +960,7 @@ class ReaderActivity : BaseMainActivity() {
                             isSettingsVisible,
                         ) {
                             buildReaderBottomBarButtons(
+                                isPageBookmarksVisible = bookmarksEnabled,
                                 isChaptersVisible = isChaptersVisible,
                                 isCommentsVisible = isCommentsVisible,
                                 isWebViewVisible = isWebViewVisible,
@@ -996,6 +1020,7 @@ class ReaderActivity : BaseMainActivity() {
                             )
                         }
 
+                    var openBookmarksDirectly by rememberSaveable { mutableStateOf(false) }
                     val bottomControlsUiState =
                         remember(
                             state.menuVisible,
@@ -1028,7 +1053,11 @@ class ReaderActivity : BaseMainActivity() {
                                     viewModel.navigateAdjacentChapter(forward = true)
                                 is ReaderBottomBarAction.ButtonClicked -> {
                                     when (action.actionId) {
-                                        ReaderBottomActionId.Chapters -> {
+                                        ReaderBottomActionId.Chapters,
+                                        ReaderBottomActionId.PageBookmarks -> {
+                                            openBookmarksDirectly =
+                                                action.actionId ==
+                                                    ReaderBottomActionId.PageBookmarks
                                             chaptersSheetVisible = true
                                             reEnableBackPressedCallBack()
                                         }
@@ -1111,7 +1140,7 @@ class ReaderActivity : BaseMainActivity() {
                         ) {
                             // Load chapters when visible
                             LaunchedEffect(state.chaptersSheetVisible) {
-                                if (state.chaptersSheetVisible) {
+                                if (!openBookmarksDirectly) {
                                     viewModel.getChapters()
                                 }
                             }
@@ -1139,6 +1168,8 @@ class ReaderActivity : BaseMainActivity() {
 
                             ReaderChaptersSheet(
                                 uiState = chaptersSheetUiState,
+                                openBookmarksDirectly = openBookmarksDirectly,
+                                mangaId = state.manga?.id.takeIf { bookmarksEnabled },
                                 onAction = { action ->
                                     when (action) {
                                         is ReaderChaptersAction.SelectChapter -> {
@@ -1292,7 +1323,12 @@ class ReaderActivity : BaseMainActivity() {
                     return
                 }
                 lifecycleScope.launchNonCancellable {
-                    val initResult = viewModel.init(manga, chapter)
+                    val initResult =
+                        viewModel.init(
+                            manga,
+                            chapter,
+                            intent.getIntExtra(BOOKMARK_PAGE, -1).takeIf { it >= 0 },
+                        )
                     if (!initResult.getOrDefault(false)) {
                         val exception =
                             initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")
@@ -1738,9 +1774,11 @@ class ReaderActivity : BaseMainActivity() {
         val noDefault = manga.viewerFlags == -1
         val mangaViewer = viewModel.getMangaReadingMode()
         val newViewer =
-            ReaderViewerResolver.resolve(prevViewer, mangaViewer, !manga.isLongStrip()) {
-                readingMode,
-                noWebtoonTag ->
+            ReaderViewerResolver.resolve(
+                prevViewer,
+                mangaViewer,
+                SourceResolver.useWebtoonMargins(manga.source, manga.url, manga.isLongStrip()),
+            ) { readingMode, noWebtoonTag ->
                 when (readingMode) {
                     ReadingModeType.LEFT_TO_RIGHT.flagValue -> L2RPagerViewer(this)
                     ReadingModeType.VERTICAL.flagValue -> VerticalPagerViewer(this)
@@ -1966,6 +2004,8 @@ class ReaderActivity : BaseMainActivity() {
         viewModel.onPageSelected(page, hasExtraPage)
         val pages = page.chapter.pages ?: return
 
+        bookmarkPages =
+            listOfNotNull(page, if (hasExtraPage) pages.getOrNull(page.index + 1) else null)
         val currentPage =
             if (hasExtraPage) {
                 val invertDoublePage = (viewer as? PagerViewer)?.config?.invertDoublePages ?: false
@@ -1994,6 +2034,7 @@ class ReaderActivity : BaseMainActivity() {
 
     /** Called from the viewer whenever a transition is marked as active. */
     fun onTransitionSelected(transition: ChapterTransition) {
+        bookmarkPages = emptyList()
         viewModel.updatePageProgress(
             currentPageText = "",
             totalPagesText = "",
@@ -2129,24 +2170,28 @@ class ReaderActivity : BaseMainActivity() {
                 getString(R.string.page_, page.number)
             }
 
-        val text =
-            "${manga.title}: ${
+        lifecycleScope.launch {
+            val link = withContext(Dispatchers.IO) { SourceLinks.share(manga.toManga()) }
+            val text =
+                "${manga.title}: ${
             getString(
                 R.string.chapter_,
                 decimalFormat.format(chapter.chapter_number),
             )
-        }, $pageNumber, <${MdConstants.baseUrl + manga.url}>"
+        }, $pageNumber" +
+                    (link?.let { ", <$it>" } ?: "")
 
-        val stream = file.uri.getUriWithAuthority(this)
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_STREAM, stream)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                clipData = ClipData.newRawUri(null, stream)
-                type = "image/*"
-            }
-        startActivity(Intent.createChooser(intent, getString(R.string.share)))
+            val stream = file.uri.getUriWithAuthority(this@ReaderActivity)
+            val intent =
+                Intent(Intent.ACTION_SEND).apply {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    putExtra(Intent.EXTRA_STREAM, stream)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    clipData = ClipData.newRawUri(null, stream)
+                    type = "image/*"
+                }
+            startActivity(Intent.createChooser(intent, getString(R.string.share)))
+        }
     }
 
     override fun onProvideAssistContent(outContent: AssistContent) {

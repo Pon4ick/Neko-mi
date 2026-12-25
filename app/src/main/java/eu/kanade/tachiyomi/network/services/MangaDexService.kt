@@ -84,6 +84,13 @@ interface MangaDexService {
 
     @Headers("Cache-Control: no-cache")
     @GET("${MdConstants.Api.chapter}?order[readableAt]=desc&includeFutureUpdates=0")
+    suspend fun chapterDates(
+        @Query("ids[]") ids: List<String>,
+        @Query("limit") limit: Int,
+    ): ApiResponse<ChapterListDto>
+
+    @Headers("Cache-Control: no-cache")
+    @GET("${MdConstants.Api.chapter}?order[readableAt]=desc&includeFutureUpdates=0")
     suspend fun latestChapters(
         @Query("limit") limit: Int,
         @Query("offset") offset: Int,

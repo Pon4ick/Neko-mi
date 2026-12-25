@@ -5,9 +5,51 @@ import eu.kanade.tachiyomi.data.database.models.MergeType
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import java.io.Serializable
+import kotlin.time.Instant
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.constants.Constants
+import org.nekomanga.mi.compatibility.legacyChapterNumber
 
 interface SChapter : Serializable {
+    // Adapted from Mihon source-api (Apache-2.0), with Neko's legacy text fields.
+    data class Thumbnail(val url: String, val aspectRatio: Double = 1.0) : Serializable
+
+    data class Stats(val views: Long? = null, val likes: Long? = null) : Serializable
+
+    sealed interface ContentAccess : Serializable {
+        data object Open : ContentAccess
+
+        data object Unlocked : ContentAccess
+
+        data object Locked : ContentAccess
+
+        data class Scheduled(val unlockAt: Instant) : ContentAccess
+    }
+
+    var contentAccess: ContentAccess
+    var stats: Stats
+    var note: String?
+    var volume: String?
+        get() = vol.ifEmpty { null }
+        set(value) {
+            vol = value.orEmpty()
+        }
+
+    var number: String?
+        get() = chapter_txt.ifEmpty { null }
+        set(value) {
+            chapter_number = legacyChapterNumber(value)
+            chapter_txt = value.orEmpty()
+        }
+
+    var thumbnail: Thumbnail?
+    var hasMusic: Boolean
+    var memo: JsonObject
+    var scanlators: List<String>
+        get() = scanlator?.split(", ").orEmpty()
+        set(value) {
+            scanlator = value.joinToString(", ").ifEmpty { null }
+        }
 
     var url: String
 
@@ -53,6 +95,12 @@ interface SChapter : Serializable {
         isUnavailable = other.isUnavailable
         mangadex_chapter_id = other.mangadex_chapter_id
         language = other.language
+        thumbnail = other.thumbnail
+        hasMusic = other.hasMusic
+        memo = other.memo
+        contentAccess = other.contentAccess
+        stats = other.stats
+        note = other.note
     }
 
     fun toChapter(): ChapterImpl {

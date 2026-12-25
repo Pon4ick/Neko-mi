@@ -44,6 +44,9 @@ import org.nekomanga.data.database.repository.HistoryRepository
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
+import org.nekomanga.mi.backup.SourceBackup
+import org.nekomanga.mi.storage.SourceBinding
+import org.nekomanga.mi.storage.SourceBindingDao
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektScope
 import uy.kohesive.injekt.api.addSingleton
@@ -399,6 +402,27 @@ class BackupRestorerTest {
         assertEquals(emptyList<Manga>(), insertedManga)
         assertResult(restored = 0, restoreAmount = 0, skipped = 1, total = 1)
     }
+
+    @Test
+    fun `full backup keeps identical extension paths separate and rejects a conflicting signer`() =
+        runBlocking {
+            val dao = mockk<SourceBindingDao>(relaxUnitFun = true)
+            every { appDatabase.sourceBindings() } returns dao
+            coEvery { dao.find(any()) } returns null
+            coEvery { dao.find(73L) } returns
+                SourceBinding(73L, "org.example:${"b".repeat(64)}:73", "Source")
+            val bindings =
+                (71L..73L).map { SourceBackup(it, "org.example:${"a".repeat(64)}:$it", "Source") }
+            val path = "/manga/example/title/1"
+            val rows = bindings.map { BackupManga(it.id, path, "Title") }
+            every { BackupUtil.decodeBackup(context, uri) } returns
+                Backup(rows, miSources = bindings)
+            assertTrue(BackupRestorer(context, mockk(relaxed = true)).restoreBackup(uri))
+            assertEquals(
+                setOf(71L to path, 72L to path),
+                insertedManga.map { it.source to it.url }.toSet(),
+            )
+        }
 
     private fun restore(vararg rows: BackupManga) = runBlocking {
         every { BackupUtil.decodeBackup(context, uri) } returns Backup(rows.toList())

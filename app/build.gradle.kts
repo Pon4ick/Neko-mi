@@ -1,11 +1,10 @@
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.VariantOutputConfiguration.OutputType
-import java.io.File
-import org.gradle.api.tasks.InputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.process.CommandLineArgumentProvider
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
@@ -20,9 +19,17 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-if (gradle.startParameter.taskRequests.toString().contains("Standard")) {
+// Task abbreviations and Android Studio builds must use the same local Firebase config.
+if (file("google-services.json").isFile) {
     apply(mapOf("plugin" to "com.google.gms.google-services"))
     apply(mapOf("plugin" to "com.google.firebase.crashlytics"))
+}
+
+// Evaluate once per build, including when Gradle reuses the configuration cache.
+abstract class BuildTimestamp : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String =
+        LocalDateTime.now(ZoneOffset.UTC)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.ROOT))
 }
 
 class RoomSchemaArgProvider(
@@ -45,9 +52,9 @@ android {
     defaultConfig {
         minSdk = AndroidConfig.minSdkVersion
         targetSdk = AndroidConfig.targetSdkVersion
-        applicationId = "org.nekomanga.neko"
-        versionCode = 3808
-        versionName = "3.8.8"
+        applicationId = "org.nekomanga.nekomi"
+        versionCode = 380902
+        versionName = "3.8.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
 
@@ -66,14 +73,17 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "PUBLIC_RELEASES_ENABLED", "false")
             buildConfigField("String", "COMMIT_COUNT", "\"0\"")
             buildConfigField("String", "COMMIT_SHA", "\"debug\"")
-            buildConfigField("String", "BUILD_TIME", "\"1970-01-01T00:00:00.000\"")
             buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
             manifestPlaceholders["mangadexAuthRedirectUri"] = "mangadex-auth-debug"
             proguardFiles("proguard-android-optimize.txt", "proguard-rules.pro")
         }
         getByName("release") {
+            val publicUpdates =
+                providers.gradleProperty("miPublicUpdates").orElse("false").get().toBooleanStrict()
+            buildConfigField("boolean", "PUBLIC_RELEASES_ENABLED", publicUpdates.toString())
             isShrinkResources = true
             isMinifyEnabled = true
             manifestPlaceholders["mangadexAuthRedirectUri"] = "mangadex-auth"
@@ -109,6 +119,18 @@ ksp {
 }
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
+    val timestamp = providers.of(BuildTimestamp::class) {}
+    val preview = providers.gradleProperty("miPreview").orElse("false").get().toBooleanStrict()
+    onVariants { variant ->
+        variant.buildConfigFields?.put(
+            "BUILD_TIME",
+            timestamp.map { time -> BuildConfigField("String", "\"$time\"", null) },
+        )
+        variant.buildConfigFields?.put(
+            "IS_PREVIEW",
+            BuildConfigField("boolean", variant.buildType == "release" && preview, null),
+        )
+    }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs
             .filter { it.outputType == OutputType.ONE_OF_MANY }
@@ -117,7 +139,6 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
     onVariants(selector().withBuildType("release")) { variant ->
         val commitCountProvider = providers.of(GitCommitCount::class) {}
         val gitShaProvider = providers.of(GitSha::class) {}
-        val buildTimeProvider = providers.provider { getBuildTime() }
 
         variant.buildConfigFields?.put(
             "COMMIT_COUNT",
@@ -127,14 +148,10 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
             "COMMIT_SHA",
             gitShaProvider.map { sha -> BuildConfigField("String", "\"$sha\"", null) },
         )
-        variant.buildConfigFields?.put(
-            "BUILD_TIME",
-            buildTimeProvider.map { time -> BuildConfigField("String", "\"$time\"", null) },
-        )
     }
 }
 
-base { archivesName.set("Neko") }
+base { archivesName.set("Neko-mi") }
 
 composeCompiler {
     val enableMetrics =
@@ -168,6 +185,8 @@ dependencies {
     implementation(kotlinx.serialization.json)
     implementation(kotlinx.serialization.okio)
     implementation(libs.bundles.ok)
+    implementation(libs.okhttp.brotli)
+    implementation(libs.okhttp.zstd)
     implementation(libs.tachi.unifile)
 
     implementation(libs.bundles.tachiyomi)
@@ -187,6 +206,8 @@ dependencies {
 
     // HTML parser
     implementation(libs.jsoup)
+    implementation(libs.quickjs)
+    implementation(libs.rxjava)
 
     // Database
     implementation(libs.sqlite)
@@ -230,6 +251,8 @@ dependencies {
 
     implementation(libs.bundles.results)
 
+    androidTestImplementation(androidx.test.runner)
+    androidTestImplementation(androidx.test.ext.junit)
     testImplementation(libs.junit)
     testImplementation(libs.kotest.assertions)
     testImplementation(libs.mockk) { exclude(group = "junit", module = "junit") }

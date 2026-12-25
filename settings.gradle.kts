@@ -14,6 +14,9 @@ dependencyResolutionManagement {
   }
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
+    maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+      content { includeModule("io.reactivex", "rxjava") }
+    }
     mavenCentral()
     google()
     maven { setUrl("https://jitpack.io") }

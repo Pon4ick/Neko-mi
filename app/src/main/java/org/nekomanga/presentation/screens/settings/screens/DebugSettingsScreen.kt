@@ -1,11 +1,13 @@
 package org.nekomanga.presentation.screens.settings.screens
 
 import android.annotation.SuppressLint
-import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.SharedFlow
 import org.nekomanga.R
@@ -14,6 +16,7 @@ import org.nekomanga.presentation.screens.settings.Preference
 
 internal class DebugSettingsScreen(
     incognitoMode: Boolean,
+    private val analyticsEnabled: () -> Boolean,
     val toastEvent: SharedFlow<UiText>,
     val unfollowAllLibraryManga: () -> Unit,
     val removeAllMangaWithStatusOnMangaDex: () -> Unit,
@@ -34,10 +37,36 @@ internal class DebugSettingsScreen(
 
         return listOf(
             Preference.PreferenceItem.TextPreference(
-                title = "Send a test firebase event",
+                title = stringResource(R.string.mi_crashlytics_test),
+                subtitle = stringResource(R.string.mi_crashlytics_test_summary),
                 onClick = {
-                    FirebaseAnalytics.getInstance(context)
-                        .logEvent("test_event", Bundle().apply { this.putString("test", "test") })
+                    val message =
+                        try {
+                            val crashlytics = FirebaseCrashlytics.getInstance()
+                            if (crashlytics.isCrashlyticsCollectionEnabled) {
+                                crashlytics.recordException(
+                                    IllegalStateException("Neko-mi Crashlytics test"),
+                                )
+                                R.string.mi_crashlytics_queued
+                            } else {
+                                R.string.mi_crashlytics_disabled
+                            }
+                        } catch (_: IllegalStateException) {
+                            R.string.mi_crashlytics_unavailable
+                        }
+                    context.toast(message)
+                },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(R.string.mi_analytics_test),
+                enabled = FirebaseApp.getApps(context).isNotEmpty(),
+                onClick = {
+                    if (analyticsEnabled()) {
+                        FirebaseAnalytics.getInstance(context).logEvent("neko_mi_test", null)
+                        context.toast(R.string.mi_analytics_logged)
+                    } else {
+                        context.toast(R.string.mi_analytics_disabled)
+                    }
                 },
             ),
             Preference.PreferenceItem.TextPreference(

@@ -55,7 +55,10 @@ class ReaderViewModelChapterLinkTest {
     private val mangaRepository: MangaRepository = mockk(relaxed = true)
     private val mangaDex: MangaDex = mockk()
 
-    private val manga = Manga.create("/title/$MANGA_UUID", "Title").apply { id = MANGA_ID }
+    private val manga =
+        Manga.create("/title/$MANGA_UUID", "Title", SourceManager.getId("en")).apply {
+            id = MANGA_ID
+        }
 
     private val chaptersInDatabase = mutableListOf<Chapter>()
     private val deleted = mutableListOf<Chapter>()
@@ -93,9 +96,9 @@ class ReaderViewModelChapterLinkTest {
                 transaction.captured.invoke()
             }
 
-        coEvery { chapterRepository.getChapterByUrl(any()) } answers
+        coEvery { chapterRepository.getChaptersByUrls(any()) } answers
             {
-                chaptersInDatabase.firstOrNull { it.url == firstArg<String>() }
+                chaptersInDatabase.filter { it.url in firstArg<List<String>>() }
             }
         coEvery { chapterRepository.getChaptersForManga(MANGA_ID) } answers
             {
@@ -116,9 +119,11 @@ class ReaderViewModelChapterLinkTest {
                 updated.addAll(firstArg<List<Chapter>>())
             }
 
-        coEvery { mangaRepository.getMangaByUrl(manga.url) } returns manga
-        // Stops the reader init right after the sync, this test is about what the sync did.
-        coEvery { mangaRepository.getMangaById(MANGA_ID) } returns null
+        val independent = Manga.create(manga.url, "Independent", 17).apply { id = MANGA_ID + 1 }
+        coEvery { mangaRepository.getMangaByUrls(listOf(manga.url)) } returns
+            listOf(independent, manga)
+        // Reload the saved row, then stop reader initialization after sync.
+        coEvery { mangaRepository.getMangaById(MANGA_ID) } returnsMany listOf(manga, null)
 
         coEvery { mangaDex.getMangaIdFromChapterId(LINKED_UUID) } returns MANGA_UUID
 
@@ -219,7 +224,7 @@ class ReaderViewModelChapterLinkTest {
 
     @Test
     fun `a manga missing from the database after saving ends with Manga not found`() = runTest {
-        coEvery { mangaRepository.getMangaByUrl(manga.url) } returnsMany listOf(manga, null)
+        coEvery { mangaRepository.getMangaById(MANGA_ID) } returns null
         mangaDexReturns(mangaDexChapter(id = 0L, uuid = LINKED_UUID, number = "2"))
 
         val error = runCatching { viewModel.loadChapterURL(LINKED_UUID) }.exceptionOrNull()

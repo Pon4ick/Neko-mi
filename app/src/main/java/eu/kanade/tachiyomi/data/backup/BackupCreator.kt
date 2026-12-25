@@ -37,6 +37,7 @@ import okio.gzip
 import okio.sink
 import org.nekomanga.R
 import org.nekomanga.data.database.AppDatabase
+import org.nekomanga.data.database.mapper.toManga
 import org.nekomanga.data.database.repository.CategoryRepository
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.HistoryRepository
@@ -45,6 +46,11 @@ import org.nekomanga.data.database.repository.MergeMangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.backup.Retention
+import org.nekomanga.mi.backup.rotateBackups
+import org.nekomanga.mi.linking.LinkBackup
+import org.nekomanga.mi.sources.SourceResolver
 import uy.kohesive.injekt.injectLazy
 
 class BackupCreator(val context: Context) {
@@ -59,8 +65,6 @@ class BackupCreator(val context: Context) {
     internal val trackManager: TrackManager by injectLazy()
     internal val storageManager: StorageManager by injectLazy()
 
-    private val MAX_AUTO_BACKUPS: Int = 6
-
     val parser = ProtoBuf
 
     /**
@@ -74,50 +78,80 @@ class BackupCreator(val context: Context) {
         var backup: Backup? = null
 
         appDatabase.withTransaction {
-            val databaseManga =
-                getFavoriteManga() +
-                    if (flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA || isAutoBackup) {
-                        getReadManga()
-                    } else {
-                        emptyList()
-                    }
+            val candidates =
+                candidates(flags and BACKUP_READ_MANGA_MASK == BACKUP_READ_MANGA || isAutoBackup)
 
+            val compatible = !isAutoBackup && flags and BackupConst.NEKO_ONLY != 0
+            val retained = if (compatible) emptyList() else appDatabase.transfers().retained()
+            val includePages = !compatible && flags and BACKUP_CHAPTER_MASK == BACKUP_CHAPTER
+            val owners = if (includePages) appDatabase.bookmarks().owners() else emptyList()
+            val databaseManga =
+                if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0)
+                    candidates.filter(SourceResolver::supportsDexAccount)
+                else (candidates + (retained + owners).map { it.toManga() }).distinctBy { it.id }
             if (databaseManga.isEmpty()) {
                 throw NoLibraryManga()
             }
 
-            backup = Backup(backupManga(databaseManga, flags), backupCategories())
+            val rows = backupManga(databaseManga, flags)
+            val links =
+                if (!isAutoBackup && flags and BackupConst.NEKO_ONLY != 0) emptyList()
+                else LinkBackup.export(appDatabase.links().all(), databaseManga)
+            val archives =
+                if (retained.isEmpty()) emptySet()
+                else appDatabase.transfers().archive().map { it.id }.toSet()
+            val markers = retained.map {
+                Retention(
+                    it.source,
+                    it.url,
+                    it.id in archives,
+                    !SourceResolver.isMangaDex(it.source, it.url) &&
+                        appDatabase.sourceBindings().find(it.source) == null,
+                )
+            }
+            val pending = markers.filter { it.unbound }.map { it.source to it.url }.toSet()
+            val bound = rows.filterNot { (it.source to it.url) in pending }
+            backup =
+                Backup(
+                    rows,
+                    backupCategories(),
+                    BackupSources.export(appDatabase, bound),
+                    links,
+                    markers,
+                    miPages = if (includePages) appDatabase.bookmarks().export() else emptyList(),
+                )
         }
 
-        var file: UniFile? = null
+        val data = checkNotNull(backup)
+        if (!isAutoBackup) return writeBackup(uri?.let { UniFile.fromUri(context, it) }, data)
+
+        val dir =
+            storageManager.getAutomaticBackupsDirectory()
+                ?: throw IllegalStateException("Couldn't create automatic backup folder")
+        val filename = Backup.getBackupFilename()
+        val previous =
+            dir.listFiles { _, name -> Backup.filenameRegex.matches(name) }?.filter { it.isFile }
+                ?: error("Couldn't list automatic backups")
+        return rotateBackups(
+            previous,
+            filename,
+            name = { it.name },
+            delete = { it.delete() },
+            onCleanupFailure = { TimberKt.w { "Could not remove an old automatic backup" } },
+        ) {
+            writeBackup(dir.createFile(filename), data)
+        }
+    }
+
+    private suspend fun writeBackup(target: UniFile?, backup: Backup): String {
+        val file = target ?: throw Exception("Couldn't create backup file")
         try {
-            file =
-                (if (isAutoBackup) {
-                    // Get dir of file and create
-                    val dir =
-                        storageManager.getAutomaticBackupsDirectory()
-                            ?: throw IllegalStateException(
-                                "Couldn't create automatic backup folder",
-                            )
-
-                    // Delete older backups
-                    dir.listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
-                        .orEmpty()
-                        .sortedByDescending { it.name }
-                        .drop(MAX_AUTO_BACKUPS - 1)
-                        .forEach { it.delete() }
-
-                    // Create new file to place backup
-                    dir.createFile(Backup.getBackupFilename())
-                } else {
-                    uri?.let { UniFile.fromUri(context, it) }
-                }) ?: throw Exception("Couldn't create backup file")
 
             if (!file.isFile) {
                 throw IllegalStateException("Failed to get handle on file")
             }
 
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup!!)
+            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
             if (byteArray.isEmpty()) {
                 throw IllegalStateException(context.getString(R.string.empty_backup_error))
             }
@@ -140,7 +174,7 @@ class BackupCreator(val context: Context) {
             return fileUri.toString()
         } catch (e: Exception) {
             TimberKt.e(e) { "error creating backup file" }
-            file?.delete()
+            file.delete()
             throw e
         }
     }
@@ -287,6 +321,12 @@ class BackupCreator(val context: Context) {
 
         return mangaObject
     }
+
+    private suspend fun candidates(includeRead: Boolean) =
+        getFavoriteManga() + if (includeRead) getReadManga() else emptyList()
+
+    internal suspend fun excludedCount(includeRead: Boolean) =
+        candidates(includeRead).count { !SourceResolver.supportsDexAccount(it) }
 
     internal suspend fun getFavoriteManga(): List<Manga> = mangaRepository.getFavoriteMangaList()
 

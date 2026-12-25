@@ -41,13 +41,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import org.nekomanga.BuildConfig
+import org.nekomanga.R
 import org.nekomanga.core.network.GET
-import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.updates.MiRelease
+import org.nekomanga.mi.updates.UpdateArchive
+import org.nekomanga.mi.updates.updateChannel
+import org.nekomanga.mi.updates.updateClient
 import tachiyomi.core.network.ProgressListener
 import tachiyomi.core.network.await
 import tachiyomi.core.network.newCachelessCallWithProgress
@@ -75,10 +80,13 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
     override suspend fun doWork(): Result {
         tryToSetForeground()
         val idleRun = inputData.getBoolean(IDLE_RUN, false)
-        val url: String
-        val version: String
+        val requestedUrl = inputData.getString(EXTRA_DOWNLOAD_URL)
+        val requestedVersion = inputData.getString(EXTRA_VERSION) ?: return Result.failure()
         if (idleRun) {
-            if (!context.packageManager.canRequestPackageInstalls()) {
+            if (
+                preferences.appShouldAutoUpdate().get() == NEVER ||
+                    !context.packageManager.canRequestPackageInstalls()
+            ) {
                 return Result.failure()
             }
             if (
@@ -87,23 +95,27 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
             ) {
                 return Result.retry()
             }
-
-            val result = withIOContext {
-                AppUpdateChecker()
-                    .checkForUpdate(isUserPrompt = true, doExtrasAfterNewUpdate = false)
-            }
-            if (result is AppUpdateResult.NewUpdate) {
-                AppUpdateNotifier(context).cancel()
-                AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                url = result.release.downloadLink
-                version = result.release.version
-            } else {
-                return Result.success()
-            }
-        } else {
-            url = inputData.getString(EXTRA_DOWNLOAD_URL) ?: return Result.failure()
-            version = inputData.getString(EXTRA_VERSION) ?: return Result.failure()
         }
+        val result =
+            AppUpdateChecker().checkForUpdate(isUserPrompt = true, doExtrasAfterNewUpdate = false)
+        val release = (result as? AppUpdateResult.NewUpdate)?.release as? MiRelease
+        if (
+            release == null ||
+                (!idleRun &&
+                    (requestedUrl != release.downloadLink || requestedVersion != release.version))
+        ) {
+            if (!idleRun)
+                notifier.onDownloadError(
+                    requestedUrl ?: return Result.failure(),
+                    requestedVersion,
+                    (result as? AppUpdateResult.CantCheckForUpdate)?.reason
+                        ?: context.getString(R.string.mi_updates_changed),
+                )
+            return if (idleRun && result is AppUpdateResult.NoNewUpdate) Result.success()
+            else Result.failure()
+        }
+        AppUpdateNotifier.releasePageUrl = release.releaseLink
+        val version = release.version
 
         // Persist the version being downloaded so it survives process death and can be
         // checked by start() when the user tries to trigger another download of the same version.
@@ -115,25 +127,24 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
 
         val notifyOnInstall = inputData.getBoolean(EXTRA_NOTIFY_ON_INSTALL, false)
 
-        withIOContext { downloadApk(url, notifyOnInstall, version) }
-
-        // Clear the downloading version now that the job has finished (success or handled error).
-        PreferenceManager.getDefaultSharedPreferences(context).edit {
-            remove(DOWNLOADING_VERSION_KEY)
+        return try {
+            withIOContext { downloadApk(release, notifyOnInstall) }
+        } finally {
+            runningCall?.cancel()
+            if (instance?.get() === this) {
+                PreferenceManager.getDefaultSharedPreferences(context).edit {
+                    remove(DOWNLOADING_VERSION_KEY)
+                }
+                instance = null
+            }
         }
-
-        runningCall?.cancel()
-        instance = null
-        return Result.success()
     }
 
-    /**
-     * Called to start downloading apk of new update
-     *
-     * @param url url location of file
-     */
-    private suspend fun downloadApk(url: String, notifyOnInstall: Boolean, version: String) =
+    private suspend fun downloadApk(release: MiRelease, notifyOnInstall: Boolean): Result =
         coroutineScope {
+            val url = release.downloadLink
+            val version = release.version
+            var temporary: File? = null
             val progressListener =
                 object : ProgressListener {
                     // Progress of the download
@@ -150,6 +161,7 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
                             runningCall?.cancel()
                             return
                         }
+                        if (contentLength <= 0) return
                         val progress = (100 * (bytesRead.toFloat() / contentLength)).toInt()
                         val currentTime = System.currentTimeMillis()
                         if (progress > savedProgress && currentTime - 200 > lastTick) {
@@ -167,19 +179,22 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
                 // still ends a stalled download.
                 val call =
                     network.client
+                        .updateClient()
                         .newBuilder()
+                        .followRedirects(false)
                         .callTimeout(0, TimeUnit.MILLISECONDS)
                         .build()
                         .newCachelessCallWithProgress(GET(url), progressListener)
                 runningCall = call
 
                 // File where the apk will be saved.
-                val apkFile = File(context.externalCacheDir, "update.apk")
+                val apkFile = File.createTempFile("update-", ".apk", context.cacheDir)
+                temporary = apkFile
 
                 call.await().use { response ->
                     if (isStopped) {
                         cancel()
-                        return@coroutineScope
+                        return@coroutineScope Result.failure()
                     }
                     if (response.isSuccessful) {
                         response.body.source().saveTo(apkFile)
@@ -187,18 +202,34 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
                         throw Exception("Unsuccessful response")
                     }
                 }
+                ensureActive()
+                val valid = UpdateArchive.valid(context, apkFile, release)
+                ensureActive()
+                if (isStopped || call.isCanceled()) return@coroutineScope Result.failure()
+                if (!valid || !release.eligible(preferences.updateChannel().get())) {
+                    notifier.onDownloadError(
+                        url,
+                        version,
+                        context.getString(
+                            if (valid) R.string.mi_updates_changed
+                            else R.string.mi_updates_incompatible,
+                        ),
+                    )
+                    return@coroutineScope Result.failure()
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     startInstalling(apkFile, notifyOnInstall)
                 } else {
                     notifier.onDownloadFinished(apkFile.getUriCompat(context))
                 }
+                temporary = null
+                Result.success()
             } catch (error: Exception) {
-                TimberKt.e(error)
+                if (error is CancellationException) throw error
                 // stop() cancels the call before WorkManager marks this job stopped. The call has
                 // no call timeout, so only a stopping job cancels it.
                 if (
-                    error is CancellationException ||
-                        isStopped ||
+                    isStopped ||
                         runningCall?.isCanceled() == true ||
                         (error is StreamResetException && error.errorCode == ErrorCode.CANCEL)
                 ) {
@@ -206,6 +237,9 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
                 } else {
                     notifier.onDownloadError(url, version)
                 }
+                Result.failure()
+            } finally {
+                temporary?.delete()
             }
         }
 
@@ -217,6 +251,7 @@ class AppDownloadInstallJob(private val context: Context, workerParams: WorkerPa
 
             val params =
                 PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(context.packageName)
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val sessionId = packageInstaller.createSession(params)
             val session = packageInstaller.openSession(sessionId)

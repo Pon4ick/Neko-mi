@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
@@ -25,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,7 +36,7 @@ import org.nekomanga.presentation.components.InLibraryBadge
 import org.nekomanga.presentation.components.MangaCover
 import org.nekomanga.presentation.components.MangaGridSubtitle
 import org.nekomanga.presentation.components.MangaGridTitle
-import org.nekomanga.presentation.theme.Shapes
+import org.nekomanga.presentation.components.SourceBadge
 import org.nekomanga.presentation.theme.Size
 
 @Composable
@@ -108,27 +106,36 @@ fun BrowseHomePage(
                         Box {
                             Box(
                                 modifier =
-                                    Modifier.clip(RoundedCornerShape(Shapes.coverRadius))
-                                        .combinedClickable(
-                                            onClick = { onClick(displayManga.mangaId) },
-                                            onLongClick = { onLongClick(displayManga) },
-                                        ),
+                                    Modifier.combinedClickable(
+                                        onClick = { onClick(displayManga.mangaId) },
+                                        onLongClick = { onLongClick(displayManga) },
+                                    ),
                             ) {
                                 Column(modifier = Modifier.width(coverSize)) {
-                                    MangaCover.Square(
-                                        artwork = displayManga.currentArtwork,
-                                        shouldOutlineCover = shouldOutlineCover,
-                                        dynamicCover = dynamicCovers,
-                                        modifier = Modifier.requiredHeight(coverSize),
-                                    )
+                                    Box {
+                                        MangaCover.Square(
+                                            artwork = displayManga.currentArtwork,
+                                            shouldOutlineCover = shouldOutlineCover,
+                                            dynamicCover = dynamicCovers,
+                                            modifier = Modifier.requiredHeight(coverSize),
+                                        )
+                                        Column(
+                                            Modifier.matchParentSize(),
+                                            verticalArrangement = Arrangement.Bottom,
+                                        ) {
+                                            SourceBadge(
+                                                displayManga,
+                                                shouldOutlineCover,
+                                                onCover = true,
+                                            )
+                                        }
+                                    }
                                     MangaGridTitle(title = displayManga.getTitle())
                                     MangaGridSubtitle(subtitleText = displayManga.displayText)
                                 }
                             }
 
-                            if (displayManga.inLibrary) {
-                                InLibraryBadge(shouldOutlineCover)
-                            }
+                            if (displayManga.inLibrary) InLibraryBadge(shouldOutlineCover)
                         }
                     }
                 }

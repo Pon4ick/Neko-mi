@@ -13,12 +13,15 @@ import kotlin.math.roundToInt
 import org.nekomanga.constants.MdConstants
 import org.nekomanga.data.database.repository.CategoryRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.ExtensionTitles
+import org.nekomanga.data.extensions.isDex
 import org.nekomanga.domain.manga.Artwork
 import org.nekomanga.domain.manga.DisplayManga
 import org.nekomanga.domain.manga.LibraryMangaItem
 import org.nekomanga.domain.manga.SimpleManga
 import org.nekomanga.domain.manga.SourceManga
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.screens.browse.HomePageManga
 import org.nekomanga.presentation.screens.browse.LibraryEntryVisibility
 import org.nekomanga.presentation.screens.library.filter.FilterMangaType
@@ -87,7 +90,10 @@ suspend fun SourceManga.toDisplayManga(
     // Looked up without the source: rows a library section refresh damaged have source -1, and a
     // lookup by source missed them and inserted a second row for the same title
     var localManga =
-        mangaRepository.getMangaByUrls(listOf(this@toDisplayManga.url)).libraryEntryOrOldest()
+        mangaRepository
+            .getMangaByUrls(listOf(this@toDisplayManga.url))
+            .filter { it.source == sourceId || isDex(it.source, it.url) }
+            .libraryEntryOrOldest()
     if (localManga == null) {
         val newManga = Manga.create(this.url, this.title, sourceId)
         newManga.apply { this.thumbnail_url = currentThumbnail }
@@ -97,7 +103,9 @@ suspend fun SourceManga.toDisplayManga(
         localManga.title = this.title
         mangaRepository.updateManga(localManga)
     }
-    return localManga.toDisplayManga(this.displayText, this.displayTextRes)
+    return localManga
+        .toDisplayManga(this.displayText, this.displayTextRes)
+        .copy(uploadedAt = uploadedAt)
 }
 
 /** Takes a list of SourceManga and converts to a list of display manga in bulk */
@@ -111,7 +119,11 @@ suspend fun Iterable<SourceManga>.toDisplayManga(
     val urls = sourceMangas.map { it.url }.distinct()
 
     // The repository chunks internally to respect the SQLite bind-variable limit.
-    val existingMangas = mangaRepository.getMangaByUrls(urls).libraryEntryOrOldestByUuid()
+    val existingMangas =
+        mangaRepository
+            .getMangaByUrls(urls)
+            .filter { it.source == sourceId || isDex(it.source, it.url) }
+            .libraryEntryOrOldestByUuid()
 
     val newMangasList = mutableListOf<Manga>()
     val updateMangasList = mutableListOf<Manga>()
@@ -150,7 +162,9 @@ suspend fun Iterable<SourceManga>.toDisplayManga(
             TimberKt.e { "Manga not found for url: ${sourceManga.url}" }
             return@mapNotNull null
         }
-        localManga.toDisplayManga(sourceManga.displayText, sourceManga.displayTextRes)
+        localManga
+            .toDisplayManga(sourceManga.displayText, sourceManga.displayTextRes)
+            .copy(uploadedAt = sourceManga.uploadedAt)
     }
 }
 
@@ -158,6 +172,7 @@ fun Manga.toDisplayManga(
     displayText: String = "",
     @StringRes displayTextRes: Int? = null,
 ): DisplayManga {
+    val extensionId = source.takeUnless { isDex(it, url) }
     return DisplayManga(
         mangaId = this.id!!,
         url = this.url,
@@ -168,6 +183,7 @@ fun Manga.toDisplayManga(
         displayTextRes = displayTextRes,
         currentArtwork =
             Artwork(
+                extensionId = extensionId,
                 cover = this.user_cover ?: "",
                 dynamicCover = this.dynamic_cover ?: "",
                 inLibrary = this.favorite,
@@ -239,9 +255,13 @@ fun LibraryManga.toLibraryMangaItem(): LibraryMangaItem {
 
     return LibraryMangaItem(
         displayManga = displayManga.copy(inLibrary = false),
+        extensionId = source.takeUnless { isDex(it, url) },
         userCover = this.user_cover,
         dynamicCover = this.dynamic_cover,
-        url = MdConstants.baseUrl + this.url + "/" + this.getSlug(),
+        url =
+            if (SourceResolver.supportsDexAccount(this))
+                MdConstants.baseUrl + this.url + "/" + this.getSlug()
+            else this.url,
         rating = ((mangaRating * 100).roundToInt() / 100.0),
         addedToLibraryDate = this.date_added,
         latestChapterDate = this.last_update,
@@ -307,10 +327,25 @@ suspend fun List<DisplayManga>.resyncDisplayManga(
     if (this.isEmpty()) return emptyList()
 
     // The repository chunks internally to respect the SQLite bind-variable limit.
-    val mangaIds = this.map { it.mangaId }.distinct()
-    val existingMangas = mangaRepository.getMangaByIds(mangaIds).associateBy { it.id }
+    val mangaIds = this.map { it.mangaId }.filter { it >= 0 }.distinct()
+    val previewUrls = filter { it.mangaId < 0 }.map { it.url }
+    val favorites =
+        if (previewUrls.isEmpty()) emptySet()
+        else
+            mangaRepository
+                .getMangaByUrls(previewUrls)
+                .filter { it.favorite && !isDex(it.source, it.url) }
+                .mapNotNull { manga -> ExtensionTitles.key(manga.source)?.let { it to manga.url } }
+                .toSet()
+    val existingMangas =
+        if (mangaIds.isEmpty()) emptyMap()
+        else mangaRepository.getMangaByIds(mangaIds).associateBy { it.id }
 
     return this.mapNotNull { displayManga ->
+        if (displayManga.mangaId < 0)
+            return@mapNotNull displayManga.copy(
+                inLibrary = (displayManga.catalogKey to displayManga.url) in favorites,
+            )
         val dbManga = existingMangas[displayManga.mangaId]
         when (dbManga == null) {
             true -> null

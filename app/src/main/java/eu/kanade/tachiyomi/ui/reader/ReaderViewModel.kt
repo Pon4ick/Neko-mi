@@ -37,6 +37,7 @@ import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.domain.GetNavigationRegionsUseCase
 import eu.kanade.tachiyomi.ui.reader.domain.ResolveChapterNavTargetUseCase
 import eu.kanade.tachiyomi.ui.reader.domain.ResolveChapterTransitionUiModelUseCase
+import eu.kanade.tachiyomi.ui.reader.domain.WebtoonPageDetector
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.ReaderPreloadController
@@ -78,6 +79,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -100,13 +102,15 @@ import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.HistoryRepository
 import org.nekomanga.data.database.repository.MangaRepository
 import org.nekomanga.data.database.repository.TrackRepository
+import org.nekomanga.data.extensions.SourceSessions
+import org.nekomanga.data.extensions.isDex
 import org.nekomanga.domain.chapter.ChapterItem as DomainChapterItem
 import org.nekomanga.domain.chapter.toSimpleChapter
 import org.nekomanga.domain.details.MangaDetailsPreferences
 import org.nekomanga.domain.manga.MangaItem
 import org.nekomanga.domain.manga.defaultReaderType
 import org.nekomanga.domain.manga.displayTitle
-import org.nekomanga.domain.manga.isLongStrip
+import org.nekomanga.domain.manga.effectiveReadingMode
 import org.nekomanga.domain.manga.orientationType
 import org.nekomanga.domain.manga.readingModeType
 import org.nekomanga.domain.manga.toManga
@@ -117,6 +121,8 @@ import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.requestBookmark
+import org.nekomanga.mi.sources.SourceResolver
 import org.nekomanga.presentation.screens.reader.NavigationRegionUiModel
 import org.nekomanga.presentation.screens.reader.ReaderChapterRowUiModel
 import org.nekomanga.presentation.screens.reader.ReaderSettingsAction
@@ -210,6 +216,9 @@ constructor(
     val manga: MangaItem?
         get() = state.value.manga
 
+    private val isDexTitle
+        get() = manga?.let { isDex(it.source, it.url) } == true
+
     val source: MangaDex
         get() = sourceManager.mangaDex
 
@@ -254,6 +263,19 @@ constructor(
      */
     private var chapterListCache: List<ReaderChapter>? = null
 
+    private suspend fun accessibleChapters(item: MangaItem, dbManga: Manga): List<Chapter> =
+        withContext(Dispatchers.IO) {
+            val chapters = chapterRepository.getChaptersForManga(item.id)
+            if (isDex(item.source, item.url)) return@withContext chapters
+            val access = SourceSessions.read(item)
+            if (!access.downloadsOnly && access.hidden.isEmpty()) return@withContext chapters
+            val hasDownloads = downloadManager.getDownloadCount(dbManga) > 0
+            chapters.filter { chapter ->
+                access.allows(requireNotNull(chapter.id), false) ||
+                    (hasDownloads && downloadManager.isChapterDownloaded(chapter, dbManga))
+            }
+        }
+
     private suspend fun getChapterList(): List<ReaderChapter> {
         chapterListCache?.let {
             return it
@@ -261,7 +283,7 @@ constructor(
 
         val manga = manga!!
         val dbManga = manga.toManga()
-        val dbChapters = chapterRepository.getChaptersForManga(manga.id)
+        val dbChapters = accessibleChapters(manga, dbManga)
 
         val allChapterItems = dbChapters.map { DomainChapterItem(it.toSimpleChapter()!!) }
 
@@ -375,7 +397,11 @@ constructor(
      * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
      * fetch the manga from the database and initialize the initial chapter.
      */
-    suspend fun init(mangaId: Long, initialChapterId: Long): Result<Boolean> {
+    suspend fun init(
+        mangaId: Long,
+        initialChapterId: Long,
+        bookmarkPage: Int? = null,
+    ): Result<Boolean> {
         if (!needsInit()) return Result.success(true)
         return withIOContext {
             try {
@@ -391,7 +417,9 @@ constructor(
                         manga.readingModeType = if (cantSwitchToLTR) 0 else readerType
                         mangaRepository.updateViewerFlags(manga)
                     }
-                    mutableState.update { it.copy(manga = manga.toMangaItem()) }
+                    val item = manga.toMangaItem()
+                    preparePageDetection(item)
+                    mutableState.update { it.copy(manga = item) }
                     if (chapterId == -1L) {
                         chapterId = initialChapterId
                     }
@@ -414,7 +442,17 @@ constructor(
                             sourceManager,
                         )
 
-                    loadChapter(loader!!, getChapterList().first { chapterId == it.chapter.id })
+                    val target =
+                        getChapterList().firstOrNull { chapterId == it.chapter.id }
+                            ?: error(context.getString(R.string.mi_page_missing))
+                    loadChapter(
+                        loader!!,
+                        target,
+                        bookmarkPage =
+                            bookmarkPage?.takeIf {
+                                chapterPageIndex < 0 && chapterId == initialChapterId
+                            },
+                    )
                     Result.success(true)
                 } else {
                     // Unlikely but okay
@@ -434,7 +472,7 @@ constructor(
         val dbManga = manga.toManga()
         chapterItems =
             withContext(Dispatchers.IO) {
-                val dbChapters = chapterRepository.getChaptersForManga(manga.id)
+                val dbChapters = accessibleChapters(manga, dbManga)
                 val currentReaderChapter = getCurrentChapter()
 
                 // 1. Convert to ChapterItem
@@ -495,10 +533,10 @@ constructor(
     }
 
     suspend fun loadChapterURL(urlChapterId: String) {
-        val dbChapter = chapterRepository.getChapterByUrl(MdConstants.chapterSuffix + urlChapterId)
-        if (dbChapter?.manga_id != null) {
-            val dbManga = mangaRepository.getMangaById(dbChapter.manga_id!!)
-            if (dbManga != null) {
+        val chapterUrls = listOf(MdConstants.chapterSuffix + urlChapterId)
+        for (dbChapter in chapterRepository.getChaptersByUrls(chapterUrls)) {
+            val dbManga = mangaRepository.getMangaById(dbChapter.manga_id ?: continue) ?: continue
+            if (SourceResolver.supportsDexAccount(dbManga) && !dbChapter.isUnavailable) {
                 withContext(Dispatchers.Main) { init(dbManga.id!!, dbChapter.id!!) }
                 return
             }
@@ -506,7 +544,10 @@ constructor(
         val mangaDex = sourceManager.mangaDex
         val mangaId = mangaDex.getMangaIdFromChapterId(urlChapterId)
         val url = "/title/$mangaId"
-        val dbManga = mangaRepository.getMangaByUrl(url)
+        val dbManga =
+            mangaRepository
+                .getMangaByUrls(listOf(url))
+                .firstOrNull(SourceResolver::supportsDexAccount)
         val tempManga =
             dbManga
                 ?: (MangaImpl().apply {
@@ -531,7 +572,9 @@ constructor(
             mangaRepository.updateManga(tempManga)
         }
         val manga =
-            mangaRepository.getMangaByUrl(tempManga.url)
+            tempManga.id
+                ?.let { mangaRepository.getMangaById(it) }
+                ?.takeIf(SourceResolver::supportsDexAccount)
                 ?: throw Exception(Injekt.get<Application>().getString(R.string.manga_not_found))
 
         TimberKt.d { "tempManga id ${tempManga.id}" }
@@ -549,7 +592,7 @@ constructor(
             )
         }
         val currentChapter =
-            chapterRepository.getChapterByUrl(MdConstants.chapterSuffix + urlChapterId)
+            chapterRepository.getChaptersByUrls(chapterUrls).firstOrNull { it.manga_id == manga.id }
         if (currentChapter?.id != null && !currentChapter.isUnavailable) {
             withContext(Dispatchers.Main) { init(manga.id!!, currentChapter.id!!) }
         } else {
@@ -594,6 +637,7 @@ constructor(
         loader: ChapterLoader,
         chapter: ReaderChapter,
         navTarget: ChapterNavTarget = ChapterNavTarget.Resume,
+        bookmarkPage: Int? = null,
     ): ViewerChapters {
         val chapterList = getChapterList()
         val targetChapter = chapterList.find { it.chapter.id == chapter.chapter.id } ?: chapter
@@ -601,13 +645,20 @@ constructor(
 
         loader.loadChapter(targetChapter)
 
-        targetChapter.requestedPage =
-            navTarget.resolveRequestedPage(
-                pageCount = targetChapter.pages?.size ?: 0,
-                isRead = targetChapter.chapter.read,
-                lastPageRead = targetChapter.chapter.last_page_read,
-                pagesLeft = targetChapter.chapter.pages_left,
-            )
+        if (bookmarkPage != null) {
+            check(targetChapter.requestBookmark(bookmarkPage)) {
+                preferences.context.getString(R.string.mi_page_missing)
+            }
+            chapterPageIndex = bookmarkPage
+        } else {
+            targetChapter.requestedPage =
+                navTarget.resolveRequestedPage(
+                    pageCount = targetChapter.pages?.size ?: 0,
+                    isRead = targetChapter.chapter.read,
+                    lastPageRead = targetChapter.chapter.last_page_read,
+                    pagesLeft = targetChapter.chapter.pages_left,
+                )
+        }
 
         val chapterPos = chapterList.indexOf(targetChapter)
         val newChapters =
@@ -944,7 +995,7 @@ constructor(
         val shouldTrack =
             !securityPreferences.incognitoMode().get() ||
                 hasTrackers ||
-                mangaDexPreferences.readingSync().get()
+                (isDexTitle && mangaDexPreferences.readingSync().get())
 
         // Check if the chapter is completed
         if (
@@ -1127,9 +1178,45 @@ constructor(
     }
 
     fun getChapterUrl(): String? {
+        if (!isDexTitle) return null
         val chapter = getCurrentChapter()?.chapter ?: return null
         val source = chapter.getHttpSource(sourceManager)
         return source.getChapterUrl(chapter.toSimpleChapter()!!)
+    }
+
+    // Snapshot once so a new detection cannot change the viewer during reading.
+    private var detectedWebtoon = false
+
+    private fun preparePageDetection(item: MangaItem) {
+        if (
+            !readerPreferences.detectWebtoonPages().get() ||
+                securityPreferences.incognitoMode().get()
+        )
+            return
+        val required = readerPreferences.webtoonPageThreshold().get().coerceIn(1, 5)
+        val result = readerPreferences.detectedTallPages(item.source, item.id)
+        detectedWebtoon = result.get() >= required
+        if (
+            detectedWebtoon ||
+                item.readingModeType != ReadingModeType.DEFAULT.flagValue ||
+                item.defaultReaderType() != ReadingModeType.DEFAULT.flagValue
+        )
+            return
+        viewModelScope.launchIO {
+            state
+                .map { it.viewerChapters?.currChapter }
+                .distinctUntilChanged()
+                .collectLatest { chapter ->
+                    val pages = chapter?.pages ?: return@collectLatest
+                    if (
+                        result.get() < required &&
+                            WebtoonPageDetector(required).detect(pages) &&
+                            !securityPreferences.incognitoMode().get()
+                    ) {
+                        result.set(required)
+                    }
+                }
+        }
     }
 
     /** Returns the viewer position used by this manga or the default one. */
@@ -1147,13 +1234,7 @@ constructor(
             viewModelScope.launchNonCancellable { mangaRepository.updateViewerFlags(dbManga) }
         }
         val currentManga = state.value.manga ?: manga
-        val viewer =
-            if (currentManga.readingModeType == 0) default else currentManga.readingModeType
-
-        return when (currentManga.isLongStrip()) {
-            true -> ReadingModeType.WEBTOON.flagValue
-            else -> viewer
-        }
+        return currentManga.effectiveReadingMode(default, detectedWebtoon)
     }
 
     /** Updates the viewer position for the open manga. */
@@ -1425,7 +1506,7 @@ constructor(
 
     private fun updateReadingStatus(readerChapter: ReaderChapter) {
         manga ?: return
-        if (!mangaDexPreferences.readingSync().get()) {
+        if (!isDexTitle || !mangaDexPreferences.readingSync().get()) {
             return
         }
 
@@ -1485,6 +1566,7 @@ constructor(
     }
 
     suspend fun lookupComment(chapterId: String): String? {
+        if (!isDexTitle) return null
         val threadId =
             sourceManager.mangaDex
                 .getChapterCommentId(chapterId)
@@ -1704,13 +1786,8 @@ constructor(
             val defaultReadingMode = readerPreferences.defaultReadingMode().get()
             val currentManga = manga
             val currentReadingMode =
-                if (currentManga == null) defaultReadingMode
-                else {
-                    val viewer =
-                        if (currentManga.readingModeType == 0) defaultReadingMode
-                        else currentManga.readingModeType
-                    if (currentManga.isLongStrip()) ReadingModeType.WEBTOON.flagValue else viewer
-                }
+                currentManga?.effectiveReadingMode(defaultReadingMode, detectedWebtoon)
+                    ?: defaultReadingMode
             val isWebtoon = ReadingModeType.isWebtoonType(currentReadingMode)
 
             ReaderSettingsUiState(
@@ -1771,13 +1848,8 @@ constructor(
                 .onEach { manga ->
                     val defaultReadingMode = readerPreferences.defaultReadingMode().get()
                     val currentReadingMode =
-                        if (manga == null) defaultReadingMode
-                        else {
-                            val viewer =
-                                if (manga.readingModeType == 0) defaultReadingMode
-                                else manga.readingModeType
-                            if (manga.isLongStrip()) ReadingModeType.WEBTOON.flagValue else viewer
-                        }
+                        manga?.effectiveReadingMode(defaultReadingMode, detectedWebtoon)
+                            ?: defaultReadingMode
                     val isWebtoon = ReadingModeType.isWebtoonType(currentReadingMode)
                     _readerSettingsUiState.update { current ->
                         current.copy(
@@ -1907,15 +1979,7 @@ constructor(
                         { s: ReaderSettingsUiState ->
                             val currentManga = manga
                             val currentReadingMode =
-                                if (currentManga == null) it
-                                else {
-                                    val viewer =
-                                        if (currentManga.readingModeType == 0) it
-                                        else currentManga.readingModeType
-                                    if (currentManga.isLongStrip())
-                                        ReadingModeType.WEBTOON.flagValue
-                                    else viewer
-                                }
+                                currentManga?.effectiveReadingMode(it, detectedWebtoon) ?: it
                             s.copy(isWebtoon = ReadingModeType.isWebtoonType(currentReadingMode))
                         }
                     },

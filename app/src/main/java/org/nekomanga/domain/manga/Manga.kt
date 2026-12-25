@@ -17,6 +17,7 @@ data class SourceManga(
     val title: String,
     val displayText: String = "",
     @param:StringRes val displayTextRes: Int? = null,
+    val uploadedAt: Long = 0L,
 )
 
 @Immutable
@@ -46,6 +47,7 @@ data class LibraryMangaItem(
     val seriesType: FilterMangaType = FilterMangaType.Manga,
     val rating: Double = (-1).toDouble(),
     val titleWithoutArticles: String = displayManga.getTitle().removeArticles(),
+    val extensionId: Long? = null,
 ) {
     val totalChapterCount
         get() = readCount + unreadCount
@@ -114,6 +116,9 @@ data class DisplayManga(
     val displayText: String = "",
     val isVisible: Boolean = true,
     @param:StringRes val displayTextRes: Int? = null,
+    val sourceLabel: String? = null,
+    val catalogKey: String? = null,
+    val uploadedAt: Long = 0L,
 ) {
 
     fun getTitle(): String {
@@ -133,4 +138,6 @@ data class Artwork(
     val description: String = "",
     val volume: String = "",
     val active: Boolean = false,
+    val extensionId: Long? = null,
+    val extensionSource: eu.kanade.tachiyomi.source.online.HttpSource? = null,
 )

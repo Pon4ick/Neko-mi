@@ -4,9 +4,9 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.get
+import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.scanlatorList
-import eu.kanade.tachiyomi.data.database.models.uuid
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.manga.MangaConstants
@@ -44,6 +44,7 @@ class FeedRepositoryImpl(
     private val chapterUseCases: ChapterUseCases = Injekt.get(),
     private val mangaDexPreferences: MangaDexPreferences = Injekt.get(),
     private val chapterItemSort: ChapterItemSort = ChapterItemSort(),
+    private val visible: (Manga, Chapter) -> Boolean = { _, _ -> true },
 ) : FeedRepository {
 
     companion object {
@@ -76,6 +77,7 @@ class FeedRepositoryImpl(
         val chapterHistories = historyRepository.getChapterHistoryByMangaId(feedItem.mangaId)
         val simpleChapters = chapterHistories.mapNotNull { chpHistory ->
             val chapter = chpHistory.chapter
+            if (!visible(chpHistory.manga, chapter)) return@mapNotNull null
             if (blockedGroups.isNotEmpty() || blockedUploaders.isNotEmpty()) {
                 if (
                     !chapterUseCases.validateChapterNotBlocked(
@@ -130,7 +132,9 @@ class FeedRepositoryImpl(
                     val manga = mangasMap[mangaId] ?: return@mapNotNull null
                     val rawChapters = chaptersMap[mangaId] ?: emptyList()
 
-                    val chapters = rawChapters.filter { it.isAvailable(downloadManager, manga) }
+                    val chapters = rawChapters.filter {
+                        visible(manga, it) && it.isAvailable(downloadManager, manga)
+                    }
 
                     val recentUploadDate =
                         entry.value.flatMap { it.chapters }.maxOfOrNull { it.chapter.dateUpload }
@@ -180,6 +184,7 @@ class FeedRepositoryImpl(
                     historyRepository
                         .getRecentMangaLimit(search = "", offset = offset, limit = limit)
                         .mapNotNull { history ->
+                            if (!visible(history.manga, history.chapter)) return@mapNotNull null
                             if (current.contains(history.manga.id)) return@mapNotNull null
                             history.manga.id ?: return@mapNotNull null
                             history.chapter.id ?: return@mapNotNull null
@@ -255,7 +260,9 @@ class FeedRepositoryImpl(
                         val manga = mangasMap[mangaId] ?: return@mapNotNull null
                         val rawChapters = chaptersMap[mangaId] ?: emptyList()
 
-                        val chapters = rawChapters.filter { it.isAvailable(downloadManager, manga) }
+                        val chapters = rawChapters.filter {
+                            visible(manga, it) && it.isAvailable(downloadManager, manga)
+                        }
                         val simpleChapterItems = chapters.mapNotNull { ch ->
                             ch.toSimpleChapter()?.toChapterItem()
                         }
@@ -325,7 +332,7 @@ class FeedRepositoryImpl(
 
                     val simpleChapter =
                         chapters
-                            .filter { it.isAvailable(downloadManager, manga) }
+                            .filter { visible(manga, it) && it.isAvailable(downloadManager, manga) }
                             .maxByOrNull { it.smart_order }
                             ?.toSimpleChapter() ?: return@mapNotNull null
 
@@ -362,7 +369,10 @@ class FeedRepositoryImpl(
                             )
                         val mangaIds = recentManga.mapNotNull { it.manga.id }.distinct()
                         val allHistories = historyRepository.getChapterHistoryByMangaIds(mangaIds)
-                        val historiesByMangaId = allHistories.groupBy { it.manga.id }
+                        val historiesByMangaId =
+                            allHistories
+                                .filter { visible(it.manga, it.chapter) }
+                                .groupBy { it.manga.id }
 
                         recentManga.mapNotNull { history ->
                             val mangaId = history.manga.id ?: return@mapNotNull null
@@ -372,7 +382,7 @@ class FeedRepositoryImpl(
                             }
 
                             val chapterHistories =
-                                (historiesByMangaId[mangaId] ?: emptyList()).take(25)
+                                historiesByMangaId[mangaId]?.take(25) ?: return@mapNotNull null
                             val chapterItems = chapterHistories.mapNotNull { chpHistory ->
                                 val simpleChapter =
                                     chpHistory.chapter.toSimpleChapter(chpHistory.history.last_read)
@@ -404,6 +414,7 @@ class FeedRepositoryImpl(
                                 offset = offset,
                                 limit = limit,
                             )
+                            .filter { visible(it.manga, it.chapter) }
                             .groupBy {
                                 val date = it.history.last_read
                                 it.manga to (if (date <= 0L) "-1" else formatter.format(Date(date)))
@@ -434,7 +445,8 @@ class FeedRepositoryImpl(
                             )
                             .mapNotNull {
                                 val mangaId = it.manga.id ?: return@mapNotNull null
-                                if (it.chapter.id == null) return@mapNotNull null
+                                if (it.chapter.id == null || !visible(it.manga, it.chapter))
+                                    return@mapNotNull null
                                 val simpleChapter =
                                     it.chapter.toSimpleChapter(it.history.last_read)
                                         ?: return@mapNotNull null
@@ -473,6 +485,7 @@ class FeedRepositoryImpl(
                         sortByFetched = uploadsFetchSort,
                     )
                     .mapNotNull {
+                        if (!visible(it.manga, it.chapter)) return@mapNotNull null
                         val simpleChapter = it.chapter.toSimpleChapter() ?: return@mapNotNull null
                         val chapterItem = getChapterItem(it.manga, simpleChapter)
                         val date =
@@ -524,8 +537,8 @@ class FeedRepositoryImpl(
         historyRepository.upsertHistoryList(history)
     }
 
-    override suspend fun deleteHistoryForChapter(chapterUrl: String) {
-        val history = historyRepository.getHistoryByChapterUrl(chapterUrl)
+    override suspend fun deleteHistoryForChapter(chapterId: Long) {
+        val history = historyRepository.getHistoryByChapterId(chapterId)
         history ?: return
         history.last_read = 0L
         history.time_read = 0L
@@ -571,7 +584,7 @@ class FeedRepositoryImpl(
 
         val manga = mangaRepository.getMangaById(chapterItem.chapter.mangaId)
         if (manga != null) {
-            chapterUseCases.markChaptersRemote(markAction, manga.uuid(), listOf(chapterItem))
+            chapterUseCases.markChaptersRemote.forManga(markAction, manga, listOf(chapterItem))
         }
 
         val simpleChapter =

@@ -255,9 +255,9 @@ internal class AppUpdateNotifier(private val context: Context) {
      *
      * @param url web location of apk to download.
      */
-    fun onDownloadError(url: String, version: String) {
+    fun onDownloadError(url: String, version: String, reason: String? = null) {
         with(notificationBuilder) {
-            setContentText(context.getString(R.string.download_error))
+            setContentText(reason ?: context.getString(R.string.download_error))
             setSmallIcon(android.R.drawable.stat_sys_warning)
             setOnlyAlertOnce(false)
             setAutoCancel(false)

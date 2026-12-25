@@ -29,6 +29,7 @@ data class DexFilters(
     val tagExclusionMode: Filter.TagExclusionMode = Filter.TagExclusionMode(),
     val authorId: Filter.AuthorId = Filter.AuthorId(),
     val groupId: Filter.GroupId = Filter.GroupId(),
+    val customTags: Map<String, ToggleableState> = emptyMap(),
 )
 
 enum class TagMode(val key: String) {
@@ -53,6 +54,10 @@ sealed class Filter {
 
     @kotlinx.serialization.Serializable
     data class Status(val status: MangaStatus, val state: Boolean) : Filter()
+
+    @kotlinx.serialization.Serializable
+    data class TagSelection(val standard: List<Tag>, val custom: Map<String, ToggleableState>) :
+        Filter()
 
     @kotlinx.serialization.Serializable
     data class Tag(val tag: MangaTag, val state: ToggleableState) : Filter()

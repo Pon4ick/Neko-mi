@@ -1,5 +1,6 @@
 package org.nekomanga.presentation.screens.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +45,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import org.nekomanga.R
+import org.nekomanga.mi.bookmarks.BookmarksScreen
 import org.nekomanga.presentation.components.ToolTipButton
 import org.nekomanga.presentation.components.icons.Bookmark
 import org.nekomanga.presentation.components.icons.BookmarkOutline
@@ -58,7 +63,10 @@ fun ReaderChaptersSheet(
     themeColorState: ThemeColorState = defaultThemeColorState(),
     onAction: (ReaderChaptersAction) -> Unit,
     modifier: Modifier = Modifier,
+    mangaId: Long? = null,
+    openBookmarksDirectly: Boolean = false,
 ) {
+    var showBookmarks by rememberSaveable(mangaId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val maxLazyHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
     var hasScrolledToCurrent by remember { mutableStateOf(false) }
@@ -91,8 +99,17 @@ fun ReaderChaptersSheet(
         bottomPaddingAroundContent = Size.none,
     ) {
         Column(modifier = modifier.fillMaxWidth().padding(vertical = Size.small)) {
-            // Drag handle pill is drawn by BaseSheet, so we build the header shortcuts row
-            if (uiState.quickActions.isNotEmpty()) {
+            if ((openBookmarksDirectly || showBookmarks) && mangaId != null) {
+                BackHandler(enabled = !openBookmarksDirectly) { showBookmarks = false }
+                Box(Modifier.fillMaxWidth().heightIn(max = maxLazyHeight + Size.appBarHeight)) {
+                    BookmarksScreen(
+                        mangaId,
+                        onBookmarkOpened = { onAction(ReaderChaptersAction.Dismiss) },
+                    )
+                }
+                return@Column
+            }
+            if (mangaId != null || uiState.quickActions.isNotEmpty()) {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier =
@@ -102,7 +119,16 @@ fun ReaderChaptersSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        uiState.quickActions.forEach { action ->
+                        val bookmarkButton: @Composable () -> Unit = {
+                            ToolTipButton(
+                                toolTipLabel = stringResource(R.string.mi_pages),
+                                icon = Icons.Outlined.Bookmarks,
+                                enabledTint = MaterialTheme.colorScheme.primary,
+                                onClick = { showBookmarks = true },
+                            )
+                        }
+                        if (mangaId != null && uiState.quickActions.isEmpty()) bookmarkButton()
+                        uiState.quickActions.forEachIndexed { index, action ->
                             val tint =
                                 when (action.toggleStyle) {
                                     ButtonToggleStyle.PrimaryWhenToggled ->
@@ -135,6 +161,7 @@ fun ReaderChaptersSheet(
                                     }
                                 }
                             }
+                            if (index == 0 && mangaId != null) bookmarkButton()
                         }
                     }
                 }

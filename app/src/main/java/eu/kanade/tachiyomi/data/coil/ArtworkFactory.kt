@@ -7,6 +7,9 @@ import coil3.request.Options
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher
 import eu.kanade.tachiyomi.source.SourceManager
+import eu.kanade.tachiyomi.source.online.HttpSource
+import org.nekomanga.data.extensions.ExtensionPages
+import org.nekomanga.data.extensions.ExtensionTitles
 import org.nekomanga.domain.manga.Artwork
 import uy.kohesive.injekt.injectLazy
 
@@ -16,6 +19,28 @@ class ArtworkFactory(private val diskCacheLazy: Lazy<DiskCache>) : Fetcher.Facto
     private val sourceManager: SourceManager by injectLazy()
 
     override fun create(data: Artwork, options: Options, imageLoader: ImageLoader): Fetcher {
+        val extensionId = data.extensionId ?: data.extensionSource?.id
+        if (extensionId != null) {
+            val url = data.cover.ifBlank { data.originalCover }
+            return AlternativeMangaCoverFetcher(
+                url = url,
+                mangaId = data.mangaId,
+                sourceLazy =
+                    lazy {
+                        val source =
+                            data.extensionSource
+                                ?: checkNotNull(ExtensionTitles.resolve(extensionId))
+                        source as? HttpSource
+                            ?: ExtensionPages(extensionId).also {
+                                require(url.startsWith("https://", true))
+                            }
+                    },
+                options = options,
+                coverCache = coverCache,
+                diskCacheLazy = diskCacheLazy,
+                extensionId = extensionId,
+            )
+        }
         return when (data.cover.isBlank()) {
             true ->
                 MangaCoverFetcher(

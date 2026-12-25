@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.nekomanga.data.extensions.imageKey
 import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.logging.TimberKt
 import uy.kohesive.injekt.Injekt
@@ -63,27 +64,11 @@ class HttpPageLoader(
         super.recycle()
         scope.cancel()
         queue.clear()
-
-        // Cache current page list progress for online chapters to allow a faster reopen
-        val pages = chapter.pages
-        if (pages != null) {
-            launchIO {
-                try {
-                    // Convert to pages without reader information
-                    val pagesToSave = pages.map { Page(it.index, it.url, it.imageUrl) }
-                    chapterCache.putPageListToCache(chapter.chapter, pagesToSave)
-                } catch (e: Throwable) {
-                    if (e is CancellationException) {
-                        throw e
-                    }
-                }
-            }
-        }
     }
 
     /**
-     * Returns the page list for a chapter. It tries to return the page list from the local cache,
-     * otherwise fallbacks to network.
+     * Returns the page list for a chapter, always from the source. A saved list could name an
+     * MD@Home node that has changed or gone bad since.
      */
     override suspend fun getPages(): List<ReaderPage> {
         val pages = source.getPageList(chapter.chapter)
@@ -100,7 +85,7 @@ class HttpPageLoader(
      */
     override suspend fun loadPage(page: ReaderPage) {
         withIOContext {
-            val imageUrl = page.imageUrl
+            val imageUrl = page.imageUrl?.let(source::imageKey)
 
             // Check if the image has been deleted
             if (
@@ -189,7 +174,8 @@ class HttpPageLoader(
      */
     private suspend fun collectPage(page: ReaderPage, force: Boolean) {
         try {
-            val imageUrl = page.imageUrl!!
+            if (page.imageUrl.isNullOrBlank()) page.imageUrl = source.getImageUrl(page)
+            val imageUrl = source.imageKey(requireNotNull(page.imageUrl))
             if (force || !chapterCache.isImageInCache(imageUrl)) {
                 page.status = Page.State.DOWNLOAD_IMAGE
                 val imageResponse = source.getImage(page)

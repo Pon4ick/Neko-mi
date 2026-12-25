@@ -74,6 +74,16 @@ class DisplayViewModelTest {
         mockCategoryRepository = mockk()
         mockMangaUseCases = mockk(relaxed = true)
 
+        every { mockPreferences.preferenceStore.getBoolean(any(), any()) } answers
+            {
+                mockPreference(secondArg<Boolean>())
+            }
+        every { mockPreferences.preferenceStore.getInt(any(), any()) } answers
+            {
+                mockPreference(secondArg<Int>())
+            }
+        every { mockPreferences.showLibrarySourceBadges() } returns mockPreference(true)
+        every { mockPreferences.showBrowseSourceBadges() } returns mockPreference(true)
         every { mockPreferences.browseAsList() } returns mockPreference(false)
         every { mockPreferences.browseDisplayMode() } returns mockPreference(0)
         every { mockLibraryPreferences.outlineOnCovers() } returns mockPreference(false)

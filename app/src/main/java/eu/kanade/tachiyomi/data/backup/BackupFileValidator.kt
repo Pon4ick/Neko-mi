@@ -8,6 +8,8 @@ import okio.buffer
 import okio.gzip
 import okio.source
 import org.nekomanga.R
+import org.nekomanga.mi.backup.BackupSources
+import org.nekomanga.mi.backup.Retention
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -19,7 +21,7 @@ class BackupFileValidator(private val trackManager: TrackManager = Injekt.get())
      * @return List of missing sources or missing trackers.
      * @throws Exception if manga cannot be found.
      */
-    fun validate(context: Context, uri: Uri): Results {
+    suspend fun validate(context: Context, uri: Uri): Results {
         val backupManager = BackupCreator(context)
 
         val backup =
@@ -39,9 +41,17 @@ class BackupFileValidator(private val trackManager: TrackManager = Injekt.get())
 
         val trackers = backup.backupManga.flatMap { it.tracking }.map { it.syncId }.distinct()
 
-        val hasDexEntries =
+        val accepted =
+            if (backup.miSources.isEmpty()) emptyMap()
+            else BackupSources.accepted(backupManager.appDatabase, backup)
+        val pending =
+            if (backup.miRetained.isEmpty()) emptySet()
+            else Retention.pending(backupManager.appDatabase, backup)
+        val hasSupportedEntries =
             backup.backupManga.any {
-                backupManager.sourceManager.isMangadexOrUnset(it.source, it.url)
+                backupManager.sourceManager.isMangadexOrUnset(it.source, it.url) ||
+                    (it.source in accepted && it.url.isNotBlank()) ||
+                    (it.source to it.url) in pending
             }
 
         val missingTrackers =
@@ -56,8 +66,8 @@ class BackupFileValidator(private val trackManager: TrackManager = Injekt.get())
                 }
                 .sorted()
 
-        return Results(missingTrackers, !hasDexEntries)
+        return Results(missingTrackers, !hasSupportedEntries)
     }
 
-    data class Results(val missingTrackers: List<String>, val missingMangaDexEntries: Boolean)
+    data class Results(val missingTrackers: List<String>, val missingSupportedEntries: Boolean)
 }

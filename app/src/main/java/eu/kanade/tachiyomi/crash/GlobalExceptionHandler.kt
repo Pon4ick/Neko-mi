@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Process
 import java.io.File
-import kotlin.system.exitProcess
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -47,10 +46,10 @@ private constructor(
                 if (route == CrashRoute.CrashScreen) {
                     try {
                         launchActivity(applicationContext, activityToBeLaunched, exception, report)
-                        exitProcess(0)
                     } catch (_: Throwable) {}
                 }
             }
+            // Let Crashlytics record the fatal error before Android terminates this process.
             defaultHandler.uncaughtException(thread, exception)
         }
     }

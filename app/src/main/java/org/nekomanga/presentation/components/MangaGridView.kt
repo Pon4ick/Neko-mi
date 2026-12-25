@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -130,12 +131,12 @@ fun MangaGrid(
     if (!lastPage && mangaList.isNotEmpty()) {
         // Optimize: Use snapshotFlow to observe scroll state for pagination instead of
         // attaching LaunchedEffect to every item, which causes unnecessary composition overhead.
-        LaunchedEffect(scrollState, lastPage) {
+        LaunchedEffect(scrollState, mangaList.size, lastPage) {
             snapshotFlow {
                 val layoutInfo = scrollState.layoutInfo
                 val totalItems = layoutInfo.totalItemsCount
                 val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisibleItemIndex >= (totalItems - 1)
+                totalItems == mangaList.size && lastVisibleItemIndex >= (totalItems - 1)
             }
                 .collect { isAtEnd ->
                     if (isAtEnd) {
@@ -220,8 +221,7 @@ fun MangaGridItem(
         Box(modifier = Modifier.padding(start = Size.extraTiny, top = Size.extraTiny)) {
             Box(
                 modifier =
-                    Modifier.clip(RoundedCornerShape(Shapes.coverRadius))
-                        .combinedClickable(
+                    Modifier.combinedClickable(
                             onClick = { onClick(displayManga.mangaId) },
                             onLongClick = { onLongClick(displayManga) },
                         )
@@ -247,12 +247,6 @@ fun MangaGridItem(
                         )
                     }
                 }
-                if (showStartReadingButton) {
-                    StartReadingButton(
-                        modifier = Modifier.align(Alignment.TopEnd),
-                        onStartReadingClick = onStartReadingClick,
-                    )
-                }
             }
 
             AnimatedVisibility(
@@ -272,21 +266,32 @@ fun MangaGridItem(
             }
         }
 
-        if (displayManga.inLibrary) {
-            Box(modifier = Modifier.clearAndSetSemantics {}) {
-                InLibraryBadge(shouldOutlineCover, offset = Size.none)
-            }
-        }
-        if ((showUnreadBadge && unreadCount > 0) || (showDownloadBadge && downloadCount > 0)) {
-            Box(modifier = Modifier.clearAndSetSemantics {}) {
-                DownloadUnreadBadge(
-                    outline = shouldOutlineCover,
-                    showUnread = showUnreadBadge,
-                    unreadCount = unreadCount,
-                    showDownloads = showDownloadBadge,
-                    downloadCount = downloadCount,
-                    offset = Size.none,
-                )
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    if (displayManga.inLibrary) {
+                        Box(modifier = Modifier.clearAndSetSemantics {}) {
+                            InLibraryBadge(shouldOutlineCover, offset = Size.none)
+                        }
+                    }
+                    if (
+                        (showUnreadBadge && unreadCount > 0) ||
+                            (showDownloadBadge && downloadCount > 0)
+                    ) {
+                        Box(modifier = Modifier.clearAndSetSemantics {}) {
+                            DownloadUnreadBadge(
+                                outline = shouldOutlineCover,
+                                showUnread = showUnreadBadge,
+                                unreadCount = unreadCount,
+                                showDownloads = showDownloadBadge,
+                                downloadCount = downloadCount,
+                                offset = Size.none,
+                            )
+                        }
+                    }
+                }
+                if (showStartReadingButton)
+                    StartReadingButton(onStartReadingClick = onStartReadingClick)
             }
         }
     }
@@ -300,12 +305,20 @@ fun ComfortableGridItem(
     shouldOutlineCover: Boolean,
     dynamicCover: Boolean,
 ) {
-    MangaCover.Book.invoke(
-        artwork = manga.currentArtwork,
-        shouldOutlineCover = shouldOutlineCover,
-        dynamicCover = dynamicCover,
-        modifier = modifier,
-    )
+    Box {
+        MangaCover.Book.invoke(
+            artwork = manga.currentArtwork,
+            shouldOutlineCover = shouldOutlineCover,
+            dynamicCover = dynamicCover,
+            modifier = modifier,
+        )
+        Column(
+            Modifier.matchParentSize(),
+            verticalArrangement = Arrangement.Bottom,
+        ) {
+            SourceBadge(manga, shouldOutlineCover, onCover = true)
+        }
+    }
     MangaGridTitle(title = manga.getTitle(), hasSubtitle = subtitleText.isNotBlank())
 
     MangaGridSubtitle(subtitleText = subtitleText)
@@ -353,6 +366,7 @@ fun BoxScope.CompactGridItem(
                 isComfortable = false,
             )
             MangaGridSubtitle(subtitleText = subtitleText, isComfortable = false)
+            SourceBadge(manga, shouldOutlineCover, onCover = true)
         }
     }
 }

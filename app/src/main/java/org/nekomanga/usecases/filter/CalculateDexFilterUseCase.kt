@@ -60,6 +60,9 @@ class CalculateDexFilterUseCase {
                 currentFilters.copy(statuses = list)
             }
 
+            is Filter.TagSelection ->
+                currentFilters.copy(tags = newFilter.standard, customTags = newFilter.custom)
+
             is Filter.Tag -> {
                 val list =
                     lookupAndReplaceEntry(

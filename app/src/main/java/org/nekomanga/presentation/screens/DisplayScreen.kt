@@ -2,6 +2,7 @@ package org.nekomanga.presentation.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -16,12 +17,15 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -51,6 +56,7 @@ import kotlinx.coroutines.launch
 import org.nekomanga.R
 import org.nekomanga.domain.category.CategoryItem
 import org.nekomanga.domain.manga.DisplayManga
+import org.nekomanga.presentation.components.LocalBrowseBadges
 import org.nekomanga.presentation.components.MangaGrid
 import org.nekomanga.presentation.components.MangaList
 import org.nekomanga.presentation.components.ResultList
@@ -59,6 +65,7 @@ import org.nekomanga.presentation.components.scaffold.ChildScreenScaffold
 import org.nekomanga.presentation.functions.numberOfColumns
 import org.nekomanga.presentation.screens.browse.DisplayScreenSheet
 import org.nekomanga.presentation.screens.browse.DisplaySheetScreen
+import org.nekomanga.presentation.screens.browse.rememberOpenTitle
 import org.nekomanga.presentation.screens.display.DisplayTopBar
 import org.nekomanga.presentation.theme.Size
 
@@ -105,19 +112,29 @@ fun DisplayScreen(
         }
     }
 
-    DisplayWrapper(
-        displayScreenState = screenState,
-        windowSizeClass = windowSizeClass,
-        switchDisplayClick = viewModel::switchDisplayMode,
-        libraryEntryVisibilityClick = viewModel::switchLibraryEntryVisibility,
-        onBackPress = onBackPressed,
-        openManga = { mangaId: Long -> onNavigateTo(Screens.Manga(mangaId)) },
-        resultItemClick = viewModel::onResultItemClick,
-        addNewCategory = viewModel::addNewCategory,
-        toggleFavorite = viewModel::toggleFavorite,
-        loadNextPage = viewModel::loadNextItems,
-        retryClick = viewModel::loadNextItems,
-    )
+    val openTitle = rememberOpenTitle()
+
+    CompositionLocalProvider(
+        LocalBrowseBadges provides
+            org.nekomanga.presentation.components.badgeStyle(viewModel.showSourceBadges),
+    ) {
+        DisplayWrapper(
+            displayScreenState = screenState,
+            windowSizeClass = windowSizeClass,
+            switchDisplayClick = viewModel::switchDisplayMode,
+            libraryEntryVisibilityClick = viewModel::switchLibraryEntryVisibility,
+            onBackPress = onBackPressed,
+            openManga = { mangaId ->
+                if (mangaId < 0) viewModel.preview(mangaId)?.let(openTitle)
+                else onNavigateTo(Screens.Manga(mangaId))
+            },
+            resultItemClick = viewModel::onResultItemClick,
+            addNewCategory = viewModel::addNewCategory,
+            toggleFavorite = viewModel::toggleFavorite,
+            loadNextPage = viewModel::loadNextItems,
+            retryClick = viewModel::retry,
+        )
+    }
 }
 
 @Composable
@@ -182,6 +199,7 @@ private fun DisplayWrapper(
     val haptic = LocalHapticFeedback.current
     fun mangaLongClick(displayManga: DisplayManga) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (displayManga.mangaId < 0) return openManga(displayManga.mangaId)
         if (!displayManga.inLibrary && displayScreenState.promptForCategories) {
             scope.launch {
                 openSheet(
@@ -200,22 +218,34 @@ private fun DisplayWrapper(
     ChildScreenScaffold(
         scrollBehavior = scrollBehavior,
         topBar = {
-            DisplayTopBar(
-                screenState = displayScreenState,
-                onNavigationIconClicked = onBackPress,
-                scrollBehavior = scrollBehavior,
-                onSettingClick = {
-                    scope.launch {
-                        openSheet(
-                            DisplaySheetScreen.BrowseDisplayOptionsSheet(
-                                showIsList = true,
-                                switchDisplayClick = switchDisplayClick,
-                                libraryEntryVisibilityClick = libraryEntryVisibilityClick,
+            Column {
+                DisplayTopBar(
+                    screenState = displayScreenState,
+                    onNavigationIconClicked = onBackPress,
+                    scrollBehavior = scrollBehavior,
+                    onSettingClick = {
+                        scope.launch {
+                            openSheet(
+                                DisplaySheetScreen.BrowseDisplayOptionsSheet(
+                                    showIsList = true,
+                                    switchDisplayClick = switchDisplayClick,
+                                    libraryEntryVisibilityClick = libraryEntryVisibilityClick,
+                                ),
+                            )
+                        }
+                    },
+                )
+                if (displayScreenState.failedSources.isNotEmpty())
+                    TextButton(onClick = retryClick) {
+                        Text(
+                            stringResource(
+                                R.string.mi_retry_sources,
+                                displayScreenState.failedSources.joinToString(),
                             ),
+                            maxLines = 2,
                         )
                     }
-                },
-            )
+            }
         },
     ) { contentPadding ->
         val isTablet = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
@@ -250,6 +280,23 @@ private fun DisplayWrapper(
                             results = displayScreenState.alternativeDisplay,
                             contentPadding = contentPadding,
                             onClick = resultItemClick,
+                        )
+                    } else if (
+                        displayScreenState.filteredDisplayManga.isEmpty() &&
+                            !displayScreenState.isLoading
+                    ) {
+                        EmptyScreen(
+                            contentPadding = contentPadding,
+                            message = UiText.StringResource(R.string.no_results_found),
+                            actions =
+                                if (!displayScreenState.endReached)
+                                    listOf(
+                                        Action(
+                                            text = UiText.StringResource(R.string.mi_next),
+                                            onClick = loadNextPage,
+                                        ),
+                                    )
+                                else emptyList(),
                         )
                     } else if (displayScreenState.isList) {
                         MangaList(

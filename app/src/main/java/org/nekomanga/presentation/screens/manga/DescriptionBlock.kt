@@ -79,8 +79,11 @@ fun DescriptionBlock(
     isExpanded: Boolean,
     expandCollapseClick: () -> Unit,
     descriptionActions: MangaConstants.DescriptionActions,
+    belowTags: @Composable () -> Unit = {},
 ) {
     if (!isInitialized) return
+    val hasDescription = description.isNotBlank()
+    if (!hasDescription && altTitles.isEmpty() && genres.isEmpty()) return
 
     val isTablet = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded
 
@@ -102,19 +105,18 @@ fun DescriptionBlock(
             immediate = true,
         )
 
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = Size.medium)
-                .clickable(
-                    enabled = !isTablet,
-                    onClick = expandCollapseClick,
-                    indication = null, // No ripple effect
-                    interactionSource = remember { MutableInteractionSource() },
-                ),
-    ) {
-        // Display Alt Titles and Genres first on tablet for a better layout
-        if (isExpanded && isTablet) {
+    val toggle =
+        if (hasDescription && !isTablet) {
+            Modifier.clickable(
+                onClick = expandCollapseClick,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            )
+        } else Modifier
+    val section = Modifier.fillMaxWidth().padding(horizontal = Size.medium).then(toggle)
+    val tags: @Composable () -> Unit = {
+        Column(section) {
+            if (!isTablet) Gap(Size.tiny)
             AltTitlesAndGenres(
                 altTitles = altTitles,
                 genres = genres,
@@ -128,56 +130,56 @@ fun DescriptionBlock(
             )
             Gap(Size.medium)
         }
+        // Keep the slot outside the description tap target.
+        if (hasDescription) belowTags()
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        if ((isExpanded || !hasDescription) && isTablet) tags()
 
         // Animated content for the description to smoothly transition between collapsed/expanded
         // states
-        AnimatedContent(
-            targetState = isExpanded,
-            label = "descriptionAnimation",
-            transitionSpec = {
-                // The animation for the new content entering the screen
-                val enter = fadeIn(animationSpec = tween(300))
+        if (hasDescription)
+            AnimatedContent(
+                targetState = isExpanded,
+                modifier = section,
+                label = "descriptionAnimation",
+                transitionSpec = {
+                    // The animation for the new content entering the screen
+                    val enter = fadeIn(animationSpec = tween(300))
 
-                // The animation for the old content leaving the screen
-                val exit = fadeOut(animationSpec = tween(300))
+                    // The animation for the old content leaving the screen
+                    val exit = fadeOut(animationSpec = tween(300))
 
-                // Combine the enter and exit transitions and animate the size change
-                (enter togetherWith exit).using(SizeTransform(clip = true))
-            },
-        ) { expanded ->
-            if (expanded) {
-                SelectionContainer { MarkdownRender(markdownState = expandedMarkdownState) }
-            } else {
-                CollapsedDescription(markdownState = collapsedMarkdownState) {
+                    // Combine the enter and exit transitions and animate the size change
+                    (enter togetherWith exit).using(SizeTransform(clip = true))
+                },
+            ) { expanded ->
+                if (expanded) {
+                    SelectionContainer { MarkdownRender(markdownState = expandedMarkdownState) }
+                } else {
+                    CollapsedDescription(markdownState = collapsedMarkdownState) {
+                        MoreLessButton(
+                            buttonColor = themeColorState.primaryColor,
+                            isMore = true,
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
+                }
+            }
+
+        // Display Alt Titles and Genres below the description on mobile
+        if ((isExpanded || !hasDescription) && !isTablet) {
+            tags()
+            if (hasDescription) {
+                Box(section) {
                     MoreLessButton(
                         buttonColor = themeColorState.primaryColor,
-                        isMore = true,
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        isMore = false,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
-        }
-
-        // Display Alt Titles and Genres below the description on mobile
-        if (isExpanded && !isTablet) {
-            Gap(Size.tiny)
-            AltTitlesAndGenres(
-                altTitles = altTitles,
-                genres = genres,
-                currentTitle = title,
-                shouldWrap = wrapAltTitles,
-                themeColorState = themeColorState,
-                altTitleClick = descriptionActions.altTitleClick,
-                resetClick = descriptionActions.altTitleResetClick,
-                genreSearch = descriptionActions.genreSearch,
-                genreLibrarySearch = descriptionActions.genreSearchLibrary,
-            )
-            Gap(Size.medium)
-            MoreLessButton(
-                buttonColor = themeColorState.primaryColor,
-                isMore = false,
-                modifier = Modifier.align(Alignment.End),
-            )
         }
     }
 }
@@ -233,8 +235,8 @@ private fun AltTitlesAndGenres(
     themeColorState: ThemeColorState,
     altTitleClick: (String) -> Unit,
     resetClick: () -> Unit,
-    genreSearch: (String) -> Unit,
-    genreLibrarySearch: (String) -> Unit,
+    genreSearch: ((String) -> Unit)?,
+    genreLibrarySearch: ((String) -> Unit)?,
 ) {
     val tagColor =
         MaterialTheme.colorScheme.surfaceColorAtElevationCustomColor(
@@ -373,8 +375,8 @@ private fun Genres(
     genres: List<String>,
     tagColor: Color,
     themeColorState: ThemeColorState,
-    genreSearch: (String) -> Unit,
-    genreLibrarySearch: (String) -> Unit,
+    genreSearch: ((String) -> Unit)?,
+    genreLibrarySearch: ((String) -> Unit)?,
 ) {
     if (genres.isEmpty()) return
 
@@ -397,7 +399,9 @@ private fun Genres(
                 Chip(
                     label = genre,
                     containerColor = tagColor,
-                    modifier = Modifier.clickable { selectedGenre = genre },
+                    modifier =
+                        if (genreSearch == null && genreLibrarySearch == null) Modifier
+                        else Modifier.clickable { selectedGenre = genre },
                 )
             }
         }
@@ -408,17 +412,23 @@ private fun Genres(
                 onDismiss = { selectedGenre = null },
                 themeColorState = themeColorState,
                 dropDownItems =
-                    listOf(
-                        SimpleDropDownItem.Action(text = UiText.StringResource(R.string.search)) {
-                            genreSearch(genre)
-                            selectedGenre = null
-                        },
-                        SimpleDropDownItem.Action(
-                            text = UiText.StringResource(R.string.search_library),
-                        ) {
-                            genreLibrarySearch(genre)
-                            selectedGenre = null
-                        },
+                    listOfNotNull(
+                        if (genreSearch == null) null
+                        else
+                            SimpleDropDownItem.Action(
+                                text = UiText.StringResource(R.string.search),
+                            ) {
+                                genreSearch(genre)
+                                selectedGenre = null
+                            },
+                        if (genreLibrarySearch == null) null
+                        else
+                            SimpleDropDownItem.Action(
+                                text = UiText.StringResource(R.string.search_library),
+                            ) {
+                                genreLibrarySearch(genre)
+                                selectedGenre = null
+                            },
                     ),
             )
         }

@@ -1,6 +1,15 @@
 package eu.kanade.tachiyomi.data.database.models
 
+import eu.kanade.tachiyomi.source.model.SChapter
+import kotlinx.serialization.json.JsonObject
+
 class ChapterImpl : Chapter {
+    override var thumbnail: SChapter.Thumbnail? = null
+    override var contentAccess: SChapter.ContentAccess = SChapter.ContentAccess.Open
+    override var stats = SChapter.Stats()
+    override var note: String? = null
+    override var hasMusic = false
+    override var memo = JsonObject(emptyMap())
 
     override var id: Long? = null
 
@@ -50,11 +59,19 @@ class ChapterImpl : Chapter {
         if (this === other) return true
         if (other == null || javaClass != other.javaClass) return false
 
-        val chapter = other as Chapter
-        return mangadex_chapter_id == chapter.mangadex_chapter_id
+        val chapter = other as ChapterImpl
+        if (mangadex_chapter_id.isNotEmpty() || chapter.mangadex_chapter_id.isNotEmpty()) {
+            return mangadex_chapter_id == chapter.mangadex_chapter_id
+        }
+        return manga_id != null &&
+            manga_id == chapter.manga_id &&
+            ::url.isInitialized &&
+            chapter::url.isInitialized &&
+            url == chapter.url
     }
 
     override fun hashCode(): Int {
-        return url.hashCode()
+        if (mangadex_chapter_id.isNotEmpty()) return mangadex_chapter_id.hashCode()
+        return 31 * manga_id.hashCode() + if (::url.isInitialized) url.hashCode() else 0
     }
 }

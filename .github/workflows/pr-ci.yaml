@@ -1,10 +1,13 @@
 name: Pull Request CI
 
 on:
-  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: compatibility-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,6 +22,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@v6
 
   pr_build_and_test:
+    needs: pr_check_wrapper
     runs-on: ubuntu-latest
     steps:
       - name: clone repo
@@ -37,6 +41,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run unit tests and build debug app
-        run: ./gradlew testDebugUnitTest :app:assembleDebug
+        run: ./gradlew testDebugUnitTest lintDebug :app:assembleDebug
 
+      - name: Enable hardware acceleration
+        run: sudo chmod 666 /dev/kvm
 
+      - name: Verify migrations, profiles, linked titles and transfers
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disk-size: 4096M
+          disable-animations: true
+          script: ./gradlew :app:connectedStandardDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.nekomanga.mi.NekoMigrationTest,org.nekomanga.mi.LinkedRoomTest,org.nekomanga.mi.TransferDatabaseTest
+
+      - name: Require compatibility results
+        run: python3 .github/check_candidate.py reports

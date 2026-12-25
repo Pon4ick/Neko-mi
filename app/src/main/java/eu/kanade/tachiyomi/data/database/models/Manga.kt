@@ -10,7 +10,7 @@ import eu.kanade.tachiyomi.data.external.DexApi
 import eu.kanade.tachiyomi.data.external.DexComments
 import eu.kanade.tachiyomi.data.external.EBookJapan
 import eu.kanade.tachiyomi.data.external.Engtl
-import eu.kanade.tachiyomi.data.external.ExternalLink
+import eu.kanade.tachiyomi.data.external.ExternalLink as NekoExternalLink
 import eu.kanade.tachiyomi.data.external.Kitsu
 import eu.kanade.tachiyomi.data.external.Mal
 import eu.kanade.tachiyomi.data.external.MangaBakaLink
@@ -26,6 +26,7 @@ import java.util.Locale
 import org.nekomanga.constants.Constants.ALT_TITLES_SEPARATOR
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.domain.details.MangaDetailsPreferences
+import org.nekomanga.domain.manga.readerTypeForTags
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -153,25 +154,7 @@ interface Manga : SManga {
      * The type the reader should use. Different from manga type as certain manga has different read
      * types
      */
-    fun defaultReaderType(): Int {
-        val currentTags = genre?.split(",")?.map { it.trim().lowercase(Locale.US) }
-        return when {
-            isLongStrip() -> {
-                ReadingModeType.WEBTOON.flagValue
-            }
-            currentTags?.any { tag ->
-                tag == "long strip" || tag == "manhwa" || tag.contains("webtoon")
-            } == true -> {
-                ReadingModeType.WEBTOON.flagValue
-            }
-            currentTags?.any { tag ->
-                tag == "chinese" || tag == "manhua" || tag.startsWith("english") || tag == "comic"
-            } == true -> {
-                ReadingModeType.LEFT_TO_RIGHT.flagValue
-            }
-            else -> 0
-        }
-    }
+    fun defaultReaderType(): Int = readerTypeForTags(genre?.split(",").orEmpty())
 
     suspend fun isOneShotOrCompleted(
         chapterRepository: ChapterRepository,
@@ -194,15 +177,15 @@ interface Manga : SManga {
         return id!!.toMangaCacheKey()
     }
 
-    fun getAltTitles(): List<String> {
+    override fun getAltTitles(): List<String> {
         return alt_titles
             ?.split(ALT_TITLES_SEPARATOR)
             ?.filter { it.isNotBlank() }
             ?.filter { it != title } ?: emptyList()
     }
 
-    fun getExternalLinks(): List<ExternalLink> {
-        val list = mutableListOf<ExternalLink>()
+    fun getNekoExternalLinks(): List<NekoExternalLink> {
+        val list = mutableListOf<NekoExternalLink>()
         list.add(Dex(MdUtil.getMangaUUID(url)))
         list.add(DexApi(MdUtil.getMangaUUID(url)))
 

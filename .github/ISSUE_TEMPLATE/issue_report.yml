@@ -1,5 +1,5 @@
 name: 🐞 Issue report
-description: Report an issue or bug in Neko
+description: Report an issue or bug in Neko-mi
 labels: [ bug ]
 body:
 
@@ -45,15 +45,15 @@ body:
       description: |
         If you're experiencing crashes, share the crash logs from **More → Settings → Advanced** then press **Dump crash logs**.
       placeholder: |
-        You can paste the crash logs in pure text or upload it as an attachment.
+        Remove credentials, cookies, account details and private URLs before sharing logs.
 
   - type: input
     id: tachiyomi-version
     attributes:
-      label: Neko version
-      description: You can find your Neko version in **More → About**.
+      label: Neko-mi version and build label
+      description: You can find your Neko-mi version and build label in **More → About**.
       placeholder: |
-        Example: "2.8.0.2"
+        Example: "3.8.9.1 Preview"
     validations:
       required: true
 
@@ -82,7 +82,7 @@ body:
     attributes:
       label: Other details
       placeholder: |
-        Additional details and attachments.
+        Include the source name and extension version if relevant.
 
   - type: checkboxes
     id: acknowledgements
@@ -93,7 +93,7 @@ body:
         - label: I have searched the existing issues and this is a new ticket, **NOT** a duplicate or related to another open issue.
           required: true
         - label: I have written a short but informative title.
-        - label: I have updated the app to the newest version **[Latest](https://github.com/nekomangaorg/Neko/releases/latest)**.
+        - label: I checked the [Neko-mi releases](https://github.com/Pon4ick/Neko-mi/releases) for my channel.
           required: true
         - label: I have filled out all of the requested information in this form.
           required: true

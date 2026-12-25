@@ -4,10 +4,75 @@ import eu.kanade.tachiyomi.data.database.models.MangaImpl
 import eu.kanade.tachiyomi.source.online.utils.FollowStatus
 import eu.kanade.tachiyomi.source.online.utils.MdUtil
 import java.io.Serializable
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.constants.Constants.ALT_TITLES_SEPARATOR
 import tachiyomi.source.model.MangaInfo
 
 interface SManga : Serializable {
+    enum class Tracker {
+        AniList,
+        Bangumi,
+        Comick,
+        Hikka,
+        Kitsu,
+        MangaBaka,
+        MangaUpdates,
+        MyAnimeList,
+        Shikimori,
+        AnimePlanet,
+        NovelUpdates,
+    }
+
+    enum class ContentRating {
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
+    }
+
+    enum class ReadingMode {
+        RightToLeft,
+        LeftToRight,
+        LongStrip,
+    }
+
+    class Rating(val score: Int, val votes: Int? = null) : Serializable
+
+    class ExternalLink(val label: String, val url: String, val language: String? = null) :
+        Serializable
+
+    class ExtraInfo(val label: String, val value: String) : Serializable
+
+    data class Stats(
+        val views: Long? = null,
+        val likes: Long? = null,
+        val followers: Long? = null,
+    ) : Serializable
+
+    var language: String?
+    var originalLanguage: String?
+    var externalLinks: List<ExternalLink>
+    var extraInfo: List<ExtraInfo>
+    var stats: Stats
+
+    // Extensions link to these exact JVM descriptors. Neko stores a separate ten-point string.
+    fun getRating(): Rating?
+
+    fun setRating(value: Rating?)
+
+    fun getAltTitles(): List<String>
+
+    var banner: String?
+    var contentRating: ContentRating?
+    var readingMode: ReadingMode?
+    var trackers: Map<Tracker, String>
+    var update_strategy: UpdateStrategy
+    var memo: JsonObject
+    var genres: List<String>
+        get() = genre?.split(", ").orEmpty()
+        set(value) {
+            genre = value.joinToString(", ")
+        }
 
     var url: String
 
@@ -66,6 +131,34 @@ interface SManga : Serializable {
     fun setAltTitles(altTitles: List<String>?) {
         alt_titles = altTitles?.joinToString(ALT_TITLES_SEPARATOR)
     }
+
+    // Extension snapshots must not run the database merge rules in MangaImpl.copyFrom.
+    fun copy(): SManga =
+        create().also {
+            it.url = url
+            it.title = title
+            it.setAltTitles(getAltTitles())
+            it.artist = artist
+            it.author = author
+            it.description = description
+            it.genres = genres
+            it.status = status
+            it.thumbnail_url = thumbnail_url
+            it.banner = banner
+            it.language = language
+            it.originalLanguage = originalLanguage
+            it.contentRating = contentRating
+            it.setRating(getRating())
+            if (getRating() == null) it.rating = rating
+            it.externalLinks = externalLinks
+            it.extraInfo = extraInfo
+            it.trackers = trackers
+            it.stats = stats
+            it.readingMode = readingMode
+            it.update_strategy = update_strategy
+            it.initialized = initialized
+            it.memo = memo
+        }
 
     fun copyFrom(other: SManga) {
         if (other.author != null) {
@@ -131,7 +224,8 @@ interface SManga : Serializable {
 
         status = other.status
 
-        rating = other.rating
+        val sourceRating = other.getRating()
+        if (sourceRating != null) setRating(sourceRating) else rating = other.rating
         users = other.users
         thread_id = other.thread_id
         replies_count = other.replies_count
@@ -149,9 +243,13 @@ interface SManga : Serializable {
         const val PUBLICATION_COMPLETE = 4
         const val CANCELLED = 5
         const val HIATUS = 6
+        const val PUBLISHING_FINISHED = PUBLICATION_COMPLETE
+        const val ON_HIATUS = HIATUS
+        const val DROPPED = 7
+        const val UPCOMING = 8
 
         fun create(): SManga {
-            return MangaImpl()
+            return MangaImpl().apply { title = "" }
         }
     }
 }

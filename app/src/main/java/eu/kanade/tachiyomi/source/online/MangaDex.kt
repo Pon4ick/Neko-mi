@@ -49,6 +49,8 @@ import org.nekomanga.domain.site.MangaDexPreferences
 import uy.kohesive.injekt.injectLazy
 
 open class MangaDex : HttpSource() {
+    override val client
+        get() = network.client
 
     private val mangaDexPreferences: MangaDexPreferences by injectLazy()
 
@@ -344,7 +346,7 @@ open class MangaDex : HttpSource() {
         return mangaHandler.getAggregate(mangaUuid)
     }
 
-    suspend fun fetchChapterList(manga: SManga): Result<List<SChapter>, ResultError> {
+    suspend fun fetchDexChapterList(manga: SManga): Result<List<SChapter>, ResultError> {
         return mangaHandler.fetchChapterList(
             manga.uuid(),
             manga.last_chapter_number,

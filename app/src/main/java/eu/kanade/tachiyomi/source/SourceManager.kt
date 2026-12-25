@@ -42,7 +42,7 @@ open class SourceManager {
     val kagane: Kagane by lazy { Kagane() }
 
     open fun get(sourceKey: Long): Source? {
-        return mangaDex
+        return mangaDex.takeIf { isMangadex(sourceKey) }
     }
 
     fun isMangadex(sourceKey: Long): Boolean {

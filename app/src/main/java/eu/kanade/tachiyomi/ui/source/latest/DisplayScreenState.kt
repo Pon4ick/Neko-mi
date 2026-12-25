@@ -17,6 +17,7 @@ data class DisplayScreenState(
     val filteredDisplayManga: List<DisplayManga> = listOf(),
     val error: String? = null,
     val endReached: Boolean = false,
+    val failedSources: List<String> = emptyList(),
     val page: Int = 1,
     val isList: Boolean,
     val isDisplayResult: Boolean = false,

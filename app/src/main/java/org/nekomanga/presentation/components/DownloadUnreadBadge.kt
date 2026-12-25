@@ -89,7 +89,7 @@ private fun SoloBadge(
         Text(
             modifier = Modifier.padding(vertical = NekoSize.tiny, horizontal = NekoSize.small),
             text = count,
-            style = MaterialTheme.typography.labelMedium.copy(color = countColor),
+            style = LocalBrowseBadges.current.textStyle(counter = true).copy(color = countColor),
         )
     }
 }
@@ -164,7 +164,7 @@ private fun DoubleBadgeOneSide(
                     end = endPadding,
                 ),
             text = count,
-            style = MaterialTheme.typography.labelMedium.copy(color = color),
+            style = LocalBrowseBadges.current.textStyle(counter = true).copy(color = color),
         )
     }
 }

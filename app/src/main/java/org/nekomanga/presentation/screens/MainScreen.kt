@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,9 +31,12 @@ import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.source.latest.DisplayViewModel
 import eu.kanade.tachiyomi.ui.source.latest.toSerializable
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.bookmarks.BookmarksScreen
 import org.nekomanga.presentation.components.AppBar
 import org.nekomanga.presentation.screens.about.AboutViewModel
 import org.nekomanga.presentation.screens.browse.BrowseViewModel
+import org.nekomanga.presentation.screens.browse.LocalDexSettings
+import org.nekomanga.presentation.screens.browse.LocalOpenTitle
 import org.nekomanga.presentation.screens.deepLink.DeepLinkScreen
 import org.nekomanga.presentation.screens.deepLink.DeepLinkViewModel
 import org.nekomanga.presentation.screens.feed.FeedViewModel
@@ -79,216 +83,236 @@ fun MainScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        NavDisplay(
-            backStack = backStack,
-            onBack = { closeTopScreen(backStack) },
-            entryDecorators =
-                listOf(
-                    rememberSaveableStateHolderNavEntryDecorator(),
-                    rememberViewModelStoreNavEntryDecorator(),
-                ),
-            transitionSpec = {
-                val initialIsTop = isTopLevel(initialState.key)
-                val targetIsTop = isTopLevel(targetState.key)
+        val from = backStack.last()
+        CompositionLocalProvider(
+            LocalDexSettings provides
+                {
+                    openScreen(
+                        backStack,
+                        from,
+                        Screens.Settings.Main(deepLink = Screens.Settings.MangaDex),
+                    )
+                },
+            LocalOpenTitle provides { id -> openScreen(backStack, from, Screens.Manga(id)) },
+        ) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = { closeTopScreen(backStack) },
+                entryDecorators =
+                    listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(),
+                    ),
+                transitionSpec = {
+                    val initialIsTop = isTopLevel(initialState.key)
+                    val targetIsTop = isTopLevel(targetState.key)
 
-                if (initialIsTop && targetIsTop) {
-                    fadeTransition
-                } else {
-                    slideInTransition
-                }
-            },
-            popTransitionSpec = {
-                val initialIsTop = isTopLevel(initialState.key)
-                val targetIsTop = isTopLevel(targetState.key)
-
-                if (initialIsTop && targetIsTop) {
-                    fadeTransition
-                } else {
-                    slideOutTransition
-                }
-            },
-            predictivePopTransitionSpec = {
-                val initialIsTop = isTopLevel(initialState.key)
-                val targetIsTop = isTopLevel(targetState.key)
-
-                if (initialIsTop && targetIsTop) {
-                    fadeTransition
-                } else {
-                    slideOutTransition
-                }
-            },
-            entryProvider =
-                entryProvider {
-                    entry<Screens.Loading> { LoadingScreen(it.showLoadingIndicator) }
-                    entry<Screens.DeepLink> {
-                        val deepLinkViewModel: DeepLinkViewModel = viewModel()
-                        TimberKt.d { "CESCO DeepLinkScreen ${it.host}" }
-                        DeepLinkScreen(
-                            onNavigate = { screens ->
-                                backStack.clear()
-                                backStack.add(screens.last())
-                                backStack.addAll(0, screens.dropLast(1))
-                            },
-                            host = it.host,
-                            path = it.path,
-                            id = it.id,
-                            deepLinkViewModel = deepLinkViewModel,
-                        )
-                    }
-                    entry<Screens.Onboarding> {
-                        OnboardingScreen(
-                            finishedOnBoarding = {
-                                backStack.clear()
-                                backStack.add(Screens.Library())
-                                onboardingCompleted()
-                            },
-                        )
-                    }
-
-                    entry<Screens.Library> { screen ->
-                        val libraryViewModel: LibraryViewModel = viewModel()
-                        remember(screen.initialSearch) {
-                            if (screen.initialSearch.isNotEmpty()) {
-                                libraryViewModel.deepLinkSearch(screen.initialSearch)
-                            }
-                            true
-                        }
-                        LibraryScreen(
-                            libraryViewModel = libraryViewModel,
-                            mainDropdown = mainDropdownFor(screen),
-                            mainDropdownShowing = mainDropdownShowing,
-                            openManga = { mangaId ->
-                                openScreen(backStack, screen, Screens.Manga(mangaId))
-                            },
-                            onSearchMangaDex = { search ->
-                                backStack.clear()
-                                backStack.add(Screens.Browse(search))
-                            },
-                            windowSizeClass = windowSizeClass,
-                            navigationRail = navigationRail,
-                            bottomBar = bottomBar,
-                        )
-                    }
-                    entry<Screens.Feed> { screen ->
-                        val feedViewModel: FeedViewModel = viewModel()
-                        FeedScreen(
-                            feedViewModel = feedViewModel,
-                            mainDropdown = mainDropdownFor(screen),
-                            mainDropdownShowing = mainDropdownShowing,
-                            openManga = { mangaId ->
-                                openScreen(backStack, screen, Screens.Manga(mangaId))
-                            },
-                            windowSizeClass = windowSizeClass,
-                            navigationRail = navigationRail,
-                            bottomBar = bottomBar,
-                        )
-                    }
-                    entry<Screens.Browse> { screen ->
-                        val browseViewModel: BrowseViewModel = viewModel()
-                        if (screen.title != null) {
-                            browseViewModel.initSearch(screen.title)
-                        }
-                        BrowseScreen(
-                            browseViewModel = browseViewModel,
-                            mainDropdown = mainDropdownFor(screen),
-                            mainDropdownShowing = mainDropdownShowing,
-                            onNavigateTo = { openScreen(backStack, screen, it) },
-                            windowSizeClass = windowSizeClass,
-                            navigationRail = navigationRail,
-                            bottomBar = bottomBar,
-                        )
-                    }
-
-                    entry<Screens.Manga> { screen ->
-                        val mangaViewModel: MangaViewModel =
-                            viewModel(factory = MangaViewModel.Factory(screen.mangaId))
-
-                        MangaScreen(
-                            mangaViewModel = mangaViewModel,
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                            onNavigate = { openScreen(backStack, screen, it) },
-                            onSearchLibrary = { tag ->
-                                backStack.clear()
-                                backStack.add(Screens.Library(initialSearch = tag))
-                            },
-                            onSearchMangaDex = { displayType ->
-                                openScreen(
-                                    backStack,
-                                    screen,
-                                    Screens.Display(displayType.toSerializable()),
-                                )
-                            },
-                        )
-                    }
-
-                    entry<Screens.WebView> { screen ->
-                        WebViewScreen(
-                            title = screen.title,
-                            url = screen.url,
-                            onBackPressed = { goBack(screen) },
-                        )
-                    }
-
-                    entry<Screens.Display> { screen ->
-                        val displayViewModel: DisplayViewModel =
-                            viewModel(factory = DisplayViewModel.Factory(screen.displayScreenType))
-
-                        DisplayScreen(
-                            viewModel = displayViewModel,
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                            onNavigateTo = { openScreen(backStack, screen, it) },
-                        )
-                    }
-
-                    entry<Screens.Similar> { screen ->
-                        val similarViewModel: SimilarViewModel =
-                            viewModel(factory = SimilarViewModel.Factory(screen.mangaUUID))
-
-                        SimilarScreen(
-                            viewModel = similarViewModel,
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                            onNavigateTo = { openScreen(backStack, screen, it) },
-                        )
-                    }
-
-                    entry<Screens.Settings.Main> { screen ->
-                        SettingsScreen(
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                            deepLink = screen.deepLink,
-                        )
-                    }
-                    entry<Screens.Stats> { screen ->
-                        val statsViewModel: StatsViewModel = viewModel()
-
-                        StatsScreen(
-                            statsViewModel = statsViewModel,
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                        )
-                    }
-
-                    entry<Screens.About> { screen ->
-                        val aboutView: AboutViewModel = viewModel()
-                        AboutScreen(
-                            aboutViewModel = aboutView,
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                            onNavigateTo = { openScreen(backStack, screen, Screens.License) },
-                        )
-                    }
-
-                    entry<Screens.License> { screen ->
-                        LicenseScreen(
-                            windowSizeClass = windowSizeClass,
-                            onBackPressed = { goBack(screen) },
-                        )
+                    if (initialIsTop && targetIsTop) {
+                        fadeTransition
+                    } else {
+                        slideInTransition
                     }
                 },
-        )
+                popTransitionSpec = {
+                    val initialIsTop = isTopLevel(initialState.key)
+                    val targetIsTop = isTopLevel(targetState.key)
+
+                    if (initialIsTop && targetIsTop) {
+                        fadeTransition
+                    } else {
+                        slideOutTransition
+                    }
+                },
+                predictivePopTransitionSpec = {
+                    val initialIsTop = isTopLevel(initialState.key)
+                    val targetIsTop = isTopLevel(targetState.key)
+
+                    if (initialIsTop && targetIsTop) {
+                        fadeTransition
+                    } else {
+                        slideOutTransition
+                    }
+                },
+                entryProvider =
+                    entryProvider {
+                        entry<Screens.Loading> { LoadingScreen(it.showLoadingIndicator) }
+                        entry<Screens.DeepLink> {
+                            val deepLinkViewModel: DeepLinkViewModel = viewModel()
+                            TimberKt.d { "CESCO DeepLinkScreen ${it.host}" }
+                            DeepLinkScreen(
+                                onNavigate = { screens ->
+                                    backStack.clear()
+                                    backStack.add(screens.last())
+                                    backStack.addAll(0, screens.dropLast(1))
+                                },
+                                host = it.host,
+                                path = it.path,
+                                id = it.id,
+                                deepLinkViewModel = deepLinkViewModel,
+                            )
+                        }
+                        entry<Screens.Onboarding> {
+                            OnboardingScreen(
+                                finishedOnBoarding = {
+                                    backStack.clear()
+                                    backStack.add(Screens.Library())
+                                    onboardingCompleted()
+                                },
+                            )
+                        }
+
+                        entry<Screens.Library> { screen ->
+                            val libraryViewModel: LibraryViewModel = viewModel()
+                            remember(screen.initialSearch) {
+                                if (screen.initialSearch.isNotEmpty()) {
+                                    libraryViewModel.deepLinkSearch(screen.initialSearch)
+                                }
+                                true
+                            }
+                            LibraryScreen(
+                                libraryViewModel = libraryViewModel,
+                                mainDropdown = mainDropdownFor(screen),
+                                mainDropdownShowing = mainDropdownShowing,
+                                openManga = { mangaId ->
+                                    openScreen(backStack, screen, Screens.Manga(mangaId))
+                                },
+                                onSearchMangaDex = { search ->
+                                    backStack.clear()
+                                    backStack.add(Screens.Browse(search))
+                                },
+                                windowSizeClass = windowSizeClass,
+                                navigationRail = navigationRail,
+                                bottomBar = bottomBar,
+                            )
+                        }
+                        entry<Screens.Feed> { screen ->
+                            val feedViewModel: FeedViewModel = viewModel()
+                            FeedScreen(
+                                feedViewModel = feedViewModel,
+                                mainDropdown = mainDropdownFor(screen),
+                                mainDropdownShowing = mainDropdownShowing,
+                                openManga = { mangaId ->
+                                    openScreen(backStack, screen, Screens.Manga(mangaId))
+                                },
+                                windowSizeClass = windowSizeClass,
+                                navigationRail = navigationRail,
+                                bottomBar = bottomBar,
+                            )
+                        }
+                        entry<Screens.Browse> { screen ->
+                            val browseViewModel: BrowseViewModel = viewModel()
+                            if (screen.sourceKey != null) {
+                                browseViewModel.initCatalog(screen.sourceKey)
+                            } else if (screen.title != null) {
+                                browseViewModel.initSearch(screen.title)
+                            }
+                            BrowseScreen(
+                                browseViewModel = browseViewModel,
+                                mainDropdown = mainDropdownFor(screen),
+                                mainDropdownShowing = mainDropdownShowing,
+                                onNavigateTo = { openScreen(backStack, screen, it) },
+                                windowSizeClass = windowSizeClass,
+                                navigationRail = navigationRail,
+                                bottomBar = bottomBar,
+                            )
+                        }
+
+                        entry<Screens.Manga> { screen ->
+                            val mangaViewModel: MangaViewModel =
+                                viewModel(factory = MangaViewModel.Factory(screen.mangaId))
+
+                            MangaScreen(
+                                mangaViewModel = mangaViewModel,
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                                onNavigate = { openScreen(backStack, screen, it) },
+                                onSearchLibrary = { tag ->
+                                    backStack.clear()
+                                    backStack.add(Screens.Library(initialSearch = tag))
+                                },
+                                onSearchMangaDex = { displayType ->
+                                    openScreen(
+                                        backStack,
+                                        screen,
+                                        Screens.Display(displayType.toSerializable()),
+                                    )
+                                },
+                            )
+                        }
+
+                        entry<Screens.WebView> { screen ->
+                            WebViewScreen(
+                                title = screen.title,
+                                url = screen.url,
+                                onBackPressed = { goBack(screen) },
+                            )
+                        }
+
+                        entry<Screens.Display> { screen ->
+                            val displayViewModel: DisplayViewModel =
+                                viewModel(
+                                    factory = DisplayViewModel.Factory(screen.displayScreenType),
+                                )
+
+                            DisplayScreen(
+                                viewModel = displayViewModel,
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                                onNavigateTo = { openScreen(backStack, screen, it) },
+                            )
+                        }
+
+                        entry<Screens.Similar> { screen ->
+                            val similarViewModel: SimilarViewModel =
+                                viewModel(factory = SimilarViewModel.Factory(screen.mangaUUID))
+
+                            SimilarScreen(
+                                viewModel = similarViewModel,
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                                onNavigateTo = { openScreen(backStack, screen, it) },
+                            )
+                        }
+
+                        entry<Screens.Settings.Main> { screen ->
+                            SettingsScreen(
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                                deepLink = screen.deepLink,
+                            )
+                        }
+                        entry<Screens.Bookmarks> { screen ->
+                            BookmarksScreen(screen.owner) { goBack(screen) }
+                        }
+                        entry<Screens.Stats> { screen ->
+                            val statsViewModel: StatsViewModel = viewModel()
+
+                            StatsScreen(
+                                statsViewModel = statsViewModel,
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                            )
+                        }
+
+                        entry<Screens.About> { screen ->
+                            val aboutView: AboutViewModel = viewModel()
+                            AboutScreen(
+                                aboutViewModel = aboutView,
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                                onNavigateTo = { openScreen(backStack, screen, Screens.License) },
+                            )
+                        }
+
+                        entry<Screens.License> { screen ->
+                            LicenseScreen(
+                                windowSizeClass = windowSizeClass,
+                                onBackPressed = { goBack(screen) },
+                            )
+                        }
+                    },
+            )
+        }
     }
 }
 
@@ -354,6 +378,7 @@ internal fun mainDropdown(
         incognitoMode = incognitoMode,
         incognitoModeClick = incognitoModeClick,
         settingsClick = { openScreen(backStack, from, Screens.Settings.Main()) },
+        bookmarksClick = { openScreen(backStack, from, Screens.Bookmarks()) },
         statsClick = { openScreen(backStack, from, Screens.Stats) },
         aboutClick = { openScreen(backStack, from, Screens.About) },
         menuShowing = menuShowing,

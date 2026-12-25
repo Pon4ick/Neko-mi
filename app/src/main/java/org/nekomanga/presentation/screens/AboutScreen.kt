@@ -51,11 +51,9 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import kotlinx.coroutines.launch
 import org.nekomanga.BuildConfig
 import org.nekomanga.R
-import org.nekomanga.constants.Constants.DISCORD_URL
 import org.nekomanga.constants.Constants.PRIVACY_POLICY_URL
 import org.nekomanga.presentation.components.ToolTipButton
 import org.nekomanga.presentation.components.dialog.AppUpdateDialog
-import org.nekomanga.presentation.components.icons.DiscordIcon
 import org.nekomanga.presentation.components.icons.GithubIcon
 import org.nekomanga.presentation.components.listcard.ExpressiveListCard
 import org.nekomanga.presentation.components.listcard.ListCardType
@@ -137,6 +135,19 @@ private fun AboutWrapper(
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val buildLabel =
+        when {
+            BuildConfig.DEBUG -> R.string.mi_debug
+            BuildConfig.IS_PREVIEW -> R.string.mi_preview
+            else -> R.string.mi_stable
+        }
+    val versionSubtitle =
+        stringResource(
+            R.string.mi_installed_version,
+            stringResource(buildLabel),
+            BuildConfig.VERSION_NAME,
+            aboutScreenState.buildTime,
+        )
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
 
@@ -197,12 +208,7 @@ private fun AboutWrapper(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val iconModifier = Modifier.size(Size.extraLarge)
-                        LinkIcon(
-                            label = "Discord",
-                            modifier = iconModifier,
-                            icon = DiscordIcon,
-                            url = DISCORD_URL,
-                        )
+
                         LinkIcon(
                             modifier = iconModifier,
                             label = "GitHub",
@@ -222,16 +228,7 @@ private fun AboutWrapper(
                         ExpressiveListCard(listCardType = ListCardType.Top) {
                             TextPreferenceWidget(
                                 title = stringResource(R.string.version),
-                                subtitle =
-                                    when {
-                                        BuildConfig.DEBUG -> {
-                                            "Debug ${BuildConfig.COMMIT_SHA} (${aboutScreenState.buildTime})"
-                                        }
-
-                                        else -> {
-                                            "Stable ${BuildConfig.VERSION_NAME} (${aboutScreenState.buildTime})"
-                                        }
-                                    },
+                                subtitle = versionSubtitle,
                                 onPreferenceClick = { onVersionClicked() },
                                 onPreferenceLongClick = { onVersionLongClicked(context) },
                             )
@@ -300,16 +297,7 @@ private fun AboutWrapper(
                     ExpressiveListCard(listCardType = ListCardType.Top) {
                         TextPreferenceWidget(
                             title = stringResource(R.string.version),
-                            subtitle =
-                                when {
-                                    BuildConfig.DEBUG -> {
-                                        "Debug ${BuildConfig.COMMIT_SHA} (${aboutScreenState.buildTime})"
-                                    }
-
-                                    else -> {
-                                        "Stable ${BuildConfig.VERSION_NAME} (${aboutScreenState.buildTime})"
-                                    }
-                                },
+                            subtitle = versionSubtitle,
                             onPreferenceClick = { onVersionClicked() },
                             onPreferenceLongClick = { onVersionLongClicked(context) },
                         )
@@ -371,12 +359,7 @@ private fun AboutWrapper(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         val modifier = Modifier.size(Size.extraLarge)
-                        LinkIcon(
-                            label = "Discord",
-                            modifier = modifier,
-                            icon = DiscordIcon,
-                            url = DISCORD_URL,
-                        )
+
                         LinkIcon(
                             modifier = modifier,
                             label = "GitHub",

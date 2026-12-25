@@ -326,6 +326,7 @@ class MainActivity : BaseMainActivity() {
                 val version = extras.getString(DeepLinks.Extras.AppUpdateVersion) ?: ""
                 viewModel.addAppUpdateResult(downloadUrl, notes, releaseUrl, version)
             }
+            Intent.ACTION_VIEW,
             Intent.ACTION_SEARCH,
             Intent.ACTION_SEND,
             "com.google.android.gms.actions.SEARCH_ACTION" -> {
@@ -337,8 +338,11 @@ class MainActivity : BaseMainActivity() {
                 // Get the search query provided in extras, and if not null, perform a global search
                 // with it.
                 val query =
-                    intent.getStringExtra(SearchManager.QUERY)
-                        ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (intent.action == Intent.ACTION_VIEW)
+                        intent.dataString?.takeIf { it.startsWith("https://") }
+                    else
+                        intent.getStringExtra(SearchManager.QUERY)
+                            ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
                 if (query != null && query.isNotEmpty()) {
                     deepLinkScreens = listOf(Screens.Browse(title = query))
                 } else {
@@ -427,6 +431,7 @@ class MainActivity : BaseMainActivity() {
         if (intent == null) return false
 
         return when (intent.action) {
+            Intent.ACTION_VIEW,
             Intent.ACTION_SEARCH,
             Intent.ACTION_SEND,
             "com.google.android.gms.actions.SEARCH_ACTION",

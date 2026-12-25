@@ -20,7 +20,7 @@ class BaselineProfileGenerator {
     @Test
     fun generate() {
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
-        val targetPackage = "org.nekomanga.neko"
+        val targetPackage = "org.nekomanga.nekomi"
 
         rule.collect(
             packageName = targetPackage,
@@ -49,7 +49,7 @@ class BaselineProfileGenerator {
                 )
             if (!mainScreenLoaded) {
                 throw RuntimeException(
-                    "Main screen (Library/Feed/Browse) failed to load on startup"
+                    "Main screen (Library/Feed/Browse) failed to load on startup",
                 )
             }
 

@@ -1,27 +1,53 @@
 package eu.kanade.tachiyomi.source.model
 
 import android.net.Uri
+import eu.kanade.tachiyomi.network.ProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
-import tachiyomi.core.network.ProgressListener
 
-@Serializable
 open class Page(
-    val index: Int,
+    open val index: Int,
     val url: String = "",
     var imageUrl: String? = null,
     val mangaDexChapterId: String = "",
-    @Transient var uri: Uri? = null, // Deprecated but can't be deleted due to extensions
+    var uri: Uri? = null, // Deprecated but can't be deleted due to extensions
 ) : ProgressListener {
+    @Deprecated("Extension binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        index: Int,
+        url: String = "",
+        imageUrl: String? = null,
+        uri: Uri? = null,
+    ) : this(index, url, imageUrl, "", uri)
+
+    constructor() : this(url = "")
+
+    var musicKey: String? = null
+
+    constructor(
+        url: String = "",
+        imageUrl: String? = null,
+        musicKey: String? = null,
+    ) : this(0, url, imageUrl, "", null) {
+        this.musicKey = musicKey
+    }
+
+    @Deprecated("Extension binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        index: Int,
+        url: String,
+        imageUrl: String?,
+        musicKey: String?,
+    ) : this(index, url, imageUrl, "", null) {
+        this.musicKey = musicKey
+    }
 
     val number: Int
         get() = index + 1
 
-    @Transient private val _statusFlow = MutableStateFlow(State.QUEUE)
+    private val _statusFlow = MutableStateFlow(State.QUEUE)
 
-    @Transient val statusFlow = _statusFlow.asStateFlow()
+    val statusFlow = _statusFlow.asStateFlow()
     var status: State
         get() = _statusFlow.value
         set(value) {
@@ -30,11 +56,11 @@ open class Page(
         }
 
     /** Why the page is in [State.ERROR], for the reader's error overlay. Set before [status]. */
-    @Transient var errorMessage: String? = null
+    var errorMessage: String? = null
 
-    @Transient private val _progressFlow = MutableStateFlow(0)
+    private val _progressFlow = MutableStateFlow(0)
 
-    @Transient val progressFlow = _progressFlow.asStateFlow()
+    val progressFlow = _progressFlow.asStateFlow()
     var progress: Int
         get() = _progressFlow.value
         set(value) {

@@ -3,11 +3,24 @@ package eu.kanade.tachiyomi.data.database.models
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.utils.FollowStatus
+import kotlinx.serialization.json.JsonObject
 import org.nekomanga.domain.storage.StorageManager
 import uy.kohesive.injekt.injectLazy
 
 open class MangaImpl : Manga {
+    override var language: String? = null
+    override var originalLanguage: String? = null
+    override var externalLinks: List<SManga.ExternalLink> = emptyList()
+    override var extraInfo: List<SManga.ExtraInfo> = emptyList()
+    override var stats = SManga.Stats()
+    override var banner: String? = null
+    override var contentRating: SManga.ContentRating? = null
+    override var readingMode: SManga.ReadingMode? = null
+    override var trackers: Map<SManga.Tracker, String> = emptyMap()
+    override var update_strategy = UpdateStrategy.ALWAYS_UPDATE
+    override var memo = JsonObject(emptyMap())
 
     override var id: Long? = null
 
@@ -65,7 +78,20 @@ open class MangaImpl : Manga {
 
     override var missing_chapters: String? = null
 
+    private var sourceRating: SManga.Rating? = null
+
     override var rating: String? = null
+        set(value) {
+            field = value
+            sourceRating = null
+        }
+
+    override fun getRating(): SManga.Rating? = sourceRating
+
+    override fun setRating(value: SManga.Rating?) {
+        rating = value?.let { (it.score / 10.0).toString() }
+        sourceRating = value
+    }
 
     override var users: String? = null
 
@@ -112,12 +138,12 @@ open class MangaImpl : Manga {
 
         val manga = other as Manga
 
-        return url == manga.url
+        return source == manga.source && url == manga.url
     }
 
     override fun hashCode(): Int {
         return if (::url.isInitialized) {
-            url.hashCode()
+            31 * source.hashCode() + url.hashCode()
         } else {
             (id ?: 0L).hashCode()
         }

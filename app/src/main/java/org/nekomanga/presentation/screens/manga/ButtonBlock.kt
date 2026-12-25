@@ -58,6 +58,9 @@ import org.nekomanga.presentation.theme.Size
 /** Block of buttons for the actions on the backdrop screen */
 @Composable
 fun ButtonBlock(
+    isDex: Boolean = true,
+    hasArtwork: Boolean = true,
+    hasLinks: Boolean = true,
     hideButtonText: Boolean,
     isInitialized: Boolean,
     mergedCount: Int,
@@ -101,7 +104,15 @@ fun ButtonBlock(
         }
 
     val actionButtons =
-        remember(inLibrary, mergedCount, trackServiceCount, loggedIntoTrackers) {
+        remember(
+            isDex,
+            hasArtwork,
+            hasLinks,
+            inLibrary,
+            mergedCount,
+            trackServiceCount,
+            loggedIntoTrackers,
+        ) {
             buildList<ActionButtonData> {
                 // Favorite Button
                 add(
@@ -162,21 +173,24 @@ fun ButtonBlock(
                     )
                 }
 
-                // Other buttons
-                add(
-                    ActionButtonData(
-                        icon = ArtTrackIcon,
-                        text = UiText.StringResource(R.string.artwork),
-                        onClick = artworkClick,
-                    ),
-                )
-                add(
-                    ActionButtonData(
-                        icon = AccountTreeIcon,
-                        text = UiText.StringResource(R.string.similar_work),
-                        onClick = similarClick,
-                    ),
-                )
+                if (hasArtwork) {
+                    add(
+                        ActionButtonData(
+                            icon = ArtTrackIcon,
+                            text = UiText.StringResource(R.string.artwork),
+                            onClick = artworkClick,
+                        ),
+                    )
+                }
+                if (isDex) {
+                    add(
+                        ActionButtonData(
+                            icon = AccountTreeIcon,
+                            text = UiText.StringResource(R.string.similar_work),
+                            onClick = similarClick,
+                        ),
+                    )
+                }
                 add(
                     ActionButtonData(
                         icon =
@@ -199,13 +213,16 @@ fun ButtonBlock(
                         onClick = mergeClick,
                     ),
                 )
-                add(
-                    ActionButtonData(
-                        icon = Icons.Filled.OpenInBrowser,
-                        text = UiText.StringResource(R.string.links),
-                        onClick = linksClick,
-                    ),
-                )
+
+                if (hasLinks) {
+                    add(
+                        ActionButtonData(
+                            icon = Icons.Filled.OpenInBrowser,
+                            text = UiText.StringResource(R.string.links),
+                            onClick = linksClick,
+                        ),
+                    )
+                }
                 add(
                     ActionButtonData(
                         icon = Icons.Filled.Share,

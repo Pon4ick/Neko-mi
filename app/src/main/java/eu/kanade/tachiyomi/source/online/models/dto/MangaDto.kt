@@ -39,6 +39,7 @@ data class MangaAttributesDto(
     val status: String?,
     val year: Int?,
     val tags: List<TagDto>,
+    val latestUploadedChapter: String? = null,
 )
 
 @Serializable data class TagDto(val id: String)

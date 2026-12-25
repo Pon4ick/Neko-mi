@@ -9,7 +9,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.ArtworkKeyer
-import eu.kanade.tachiyomi.source.online.MangaDex
+import eu.kanade.tachiyomi.source.online.HttpSource
 import java.io.File
 import java.net.HttpURLConnection.HTTP_NOT_MODIFIED
 import java.util.Date
@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
 import okio.FileSystem
@@ -34,16 +35,19 @@ import tachiyomi.core.network.await
 class AlternativeMangaCoverFetcher(
     private val url: String,
     private val mangaId: Long,
-    private val sourceLazy: Lazy<MangaDex>,
+    private val sourceLazy: Lazy<HttpSource>,
     private val options: Options,
     private val coverCache: CoverCache,
     private val diskCacheLazy: Lazy<DiskCache>,
+    private val extensionId: Long? = null,
 ) : Fetcher {
+
+    private val cacheUrl = extensionId?.let { "$it:$url" } ?: url
 
     private val diskCacheKey: String? by lazy {
         ArtworkKeyer()
             .key(
-                Artwork(cover = url, inLibrary = false, originalCover = "", mangaId = mangaId),
+                Artwork(cover = cacheUrl, inLibrary = false, originalCover = "", mangaId = mangaId),
                 options,
             )
     }
@@ -51,6 +55,11 @@ class AlternativeMangaCoverFetcher(
     val fileScope = CoroutineScope(Job() + Dispatchers.IO)
 
     override suspend fun fetch(): FetchResult {
+        if (extensionId != null) {
+            val address = requireNotNull(url.toHttpUrlOrNull())
+            require(address.username.isEmpty() && address.password.isEmpty())
+            return httpLoader()
+        }
         return when (getResourceType(url)) {
             Type.URL -> httpLoader()
             Type.File -> {
@@ -72,7 +81,7 @@ class AlternativeMangaCoverFetcher(
         val onlyCache = !networkRead && diskRead
         val shouldFetchRemotely = networkRead && !diskRead && !onlyCache
 
-        val coverFile = coverCache.getCoverFile(url)
+        val coverFile = coverCache.getCoverFile(cacheUrl)
         if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
             coverFile.setLastModified(Date().time)
             return fileLoader(coverFile)
@@ -155,7 +164,10 @@ class AlternativeMangaCoverFetcher(
                 .headers(
                     sourceLazy.value.headers
                         .newBuilder()
-                        .add("x-request-id", "Neko-" + UUID.randomUUID())
+                        .apply {
+                            if (extensionId == null)
+                                add("x-request-id", "Neko-" + UUID.randomUUID())
+                        }
                         .build(),
                 )
 

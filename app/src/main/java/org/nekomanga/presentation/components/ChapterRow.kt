@@ -335,7 +335,9 @@ private fun ChapterRowContent(
                 }
 
             ChapterSubtitle(
-                subtitleText = subtitleText,
+                subtitleText =
+                    chapterItem.sourceLabel?.let { it + Constants.SEPARATOR + subtitleText }
+                        ?: subtitleText,
                 language = chapterItem.chapter.language,
                 textColor = secondaryTextColor,
             )

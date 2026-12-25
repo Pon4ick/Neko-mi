@@ -1,5 +1,6 @@
 package org.nekomanga.presentation.screens.browse
 
+import android.os.Bundle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -11,11 +12,16 @@ import eu.kanade.tachiyomi.util.category.CategoryUtil
 import eu.kanade.tachiyomi.util.manga.filterVisibility
 import eu.kanade.tachiyomi.util.manga.resyncDisplayManga
 import eu.kanade.tachiyomi.util.manga.resyncHomePageManga
-import eu.kanade.tachiyomi.util.manga.unique
 import eu.kanade.tachiyomi.util.manga.updateVisibility
 import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.launchIO
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,12 +32,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.nekomanga.R
 import org.nekomanga.core.preferences.observeAndUpdate
 import org.nekomanga.core.security.SecurityPreferences
 import org.nekomanga.data.database.repository.BrowseFilterRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.data.repository.BrowseRepository
 import org.nekomanga.domain.browse.BrowseHomeSection
 import org.nekomanga.domain.category.CategoryItem
@@ -41,16 +53,15 @@ import org.nekomanga.domain.filter.Filter
 import org.nekomanga.domain.filter.QueryType
 import org.nekomanga.domain.library.LibraryPreferences
 import org.nekomanga.domain.manga.MangaContentRating
-import org.nekomanga.domain.network.ResultError
 import org.nekomanga.domain.network.message
 import org.nekomanga.domain.site.MangaDexPreferences
 import org.nekomanga.logging.TimberKt
+import org.nekomanga.mi.integration.retainFailedRows
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.screens.library.LibraryDisplayMode
 import org.nekomanga.usecases.category.CategoryUseCases
 import org.nekomanga.usecases.filter.CalculateDexFilterUseCase
 import org.nekomanga.usecases.manga.MangaUseCases
-import org.nekomanga.util.paging.DefaultPaginator
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -75,6 +86,8 @@ class BrowseViewModel : ViewModel() {
     private val _browseScreenState =
         MutableStateFlow(
             BrowseScreenState(
+                showSource = preferences.showBrowseSourceBadges().get(),
+                multipleSources = SourceOptions(preferences.context).hasEnabledCatalog(),
                 isList = preferences.browseAsList().get(),
                 libraryEntryVisibility = preferences.browseDisplayMode().get(),
                 outlineCovers = libraryPreferences.outlineOnCovers().get(),
@@ -102,6 +115,12 @@ class BrowseViewModel : ViewModel() {
     private val _navigateEvent = Channel<NavigationEvent>(Channel.BUFFERED)
     val navigateEvent = _navigateEvent.receiveAsFlow()
 
+    fun initCatalog(key: String) {
+        if (_browseScreenState.value.deepLinkHandled) return
+        _browseScreenState.update { it.copy(deepLinkHandled = true) }
+        refreshSources(key)
+    }
+
     fun initSearch(titleQuery: String) {
         if (_browseScreenState.value.deepLinkHandled) return
         _browseScreenState.update {
@@ -124,68 +143,140 @@ class BrowseViewModel : ViewModel() {
         )
     }
 
-    private val paginator =
-        DefaultPaginator(
-            initialKey = _browseScreenState.value.page,
-            onLoadUpdated = { _browseScreenState.update { state -> state.copy(pageLoading = it) } },
-            onRequest = {
-                browseRepository.getSearchPage(
-                    browseScreenState.value.page,
-                    browseScreenState.value.filters,
-                )
-            },
-            getNextKey = { _browseScreenState.value.page + 1 },
-            onError = { resultError ->
-                _browseScreenState.update {
-                    it.copy(
-                        initialLoading = false,
-                        pageLoading = false,
-                        error =
-                            UiText.String(
-                                when (resultError) {
-                                    is ResultError.Generic -> resultError.errorString
-                                    else -> (resultError as ResultError.HttpError).message
-                                },
-                            ),
-                    )
-                }
-            },
-            onSuccess = { hasNextPage, items, nextKey ->
-                val allDisplayManga =
-                    (_browseScreenState.value.displayMangaHolder.allDisplayManga + items)
-                        .distinctBy { it.url }
+    private val permits
+        get() = Semaphore(CatalogRuntime.parallel)
 
-                val filteredDisplayManga = allDisplayManga.filterVisibility(preferences).toList()
-                _browseScreenState.update { state ->
-                    state.copy(
-                        screenType = BrowseScreenType.Filter,
-                        displayMangaHolder =
-                            DisplayMangaHolder(
-                                BrowseScreenType.Filter,
-                                allDisplayManga.toList(),
-                                filteredDisplayManga.toList(),
-                            ),
-                        initialLoading = false,
-                        pageLoading = false,
-                        page = nextKey,
-                        endReached = !hasNextPage,
-                    )
+    private var pageJob: Job? = null
+    private var discovery: Job? = null
+    private var installed = emptyList<BrowseSource>()
+    private var active = emptyMap<String, BrowseSource>()
+    private var session: BrowseSession? = null
+    private var initialized = false
+    private var applied = emptySet<String>()
+    private var appliedFilters: DexFilters? = null
+
+    @Volatile private var homePreviews = ConcurrentHashMap<Long, Preview>()
+
+    internal fun preview(id: Long) = session?.previews?.get(id) ?: homePreviews[id]
+
+    fun catalog(key: String) = active[key]?.source
+
+    fun editNative(key: String, values: Bundle) {
+        _browseScreenState.update { it.copy(nativeFilters = it.nativeFilters + (key to values)) }
+    }
+
+    fun selectSources(keys: Set<String>) {
+        _browseScreenState.update { it.copy(selection = keys) }
+    }
+
+    fun refreshSources(open: String?) {
+        discovery?.cancel()
+        discovery = viewModelScope.launch {
+            val context = preferences.context.applicationContext
+            val (catalogs, disabled) =
+                withContext(Dispatchers.IO) {
+                    try {
+                        context.activeCatalogs(installed) to SourceOptions(context).disabled
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList<BrowseSource>() to emptySet<String>()
+                    }
                 }
-                if (filteredDisplayManga.isEmpty()) {
-                    loadNextItems()
+            installed = catalogs
+            val previous = active
+            active = catalogs.filterNot { it.key in disabled }.associateBy { it.key }
+            val names = mapOf(DEX to DEX) + active.mapValues { it.value.label }
+            val first = !initialized
+            initialized = true
+            if (previous != active) {
+                homePreviews = ConcurrentHashMap()
+                _browseScreenState.update { it.copy(homePageManga = emptyList()) }
+            }
+            _browseScreenState.update {
+                it.copy(
+                    sourceNames = names,
+                    multipleSources = names.size > 1,
+                    nativeFilters =
+                        it.nativeFilters.filterKeys { key ->
+                            active[key] != null && previous[key]?.version == active[key]?.version
+                        },
+                )
+            }
+            val current = browseScreenState.value
+            when {
+                open != null -> {
+                    selectSources(setOf(open))
+                    resetFilter()
+                    getSearchPage()
                 }
-            },
-        )
+                current.screenType == BrowseScreenType.Filter && previous != active ->
+                    startCatalog(appliedFilters ?: current.filters, applied)
+                current.screenType == BrowseScreenType.Homepage && (first || previous != active) ->
+                    getHomepage()
+            }
+        }
+    }
+
+    internal fun consumeLink(id: Long): Preview? {
+        if (browseScreenState.value.linkResult != id) return null
+        _browseScreenState.update { it.copy(linkResult = null) }
+        return preview(id)
+    }
+
+    private fun stopBrowse() {
+        pageJob?.cancel()
+        session = null
+        _browseScreenState.update {
+            it.copy(
+                generation = it.generation + 1,
+                linkResult = null,
+                failed = emptySet(),
+                unsupported = emptySet(),
+                localTitleOrder = false,
+                pageLoading = false,
+            )
+        }
+    }
+
+    private fun startCatalog(
+        filters: DexFilters = browseScreenState.value.filters,
+        selection: Set<String> = browseScreenState.value.selection,
+    ) {
+        stopBrowse()
+        applied = selection
+        appliedFilters = filters
+        val job = Job(viewModelScope.coroutineContext[Job])
+        pageJob = job
+        _browseScreenState.update {
+            it.copy(
+                initialLoading = true,
+                hideFooterButton = false,
+                error = null,
+                endReached = true,
+                screenType = BrowseScreenType.Filter,
+                displayMangaHolder = DisplayMangaHolder(BrowseScreenType.Filter),
+            )
+        }
+        session =
+            BrowseSession(
+                    CoroutineScope(job + Dispatchers.IO),
+                    permits,
+                    _browseScreenState,
+                    browseRepository,
+                    preferences,
+                    active,
+                    browseScreenState.value.copy(filters = filters, selection = selection),
+                )
+                .also { it.next() }
+    }
 
     init {
         isOnline()
 
-        if (_browseScreenState.value.firstLoad) {
-            if (browseScreenState.value.filters.query.text.isNotBlank()) {
-                getSearchPage()
-            } else {
-                getHomepage()
-            }
+        refreshSources(null)
+        preferences.showBrowseSourceBadges().changes().observeAndUpdate(viewModelScope) { show ->
+            _browseScreenState.update { it.copy(showSource = show) }
         }
 
         updateBrowseFilters(_browseScreenState.value.firstLoad)
@@ -269,36 +360,92 @@ class BrowseViewModel : ViewModel() {
     }
 
     fun loadNextItems() {
-        viewModelScope.launchIO { paginator.loadNextItems() }
+        session?.next()
     }
 
     private fun getHomepage() {
-        viewModelScope.launchIO {
-            if (!isOnline()) return@launchIO
-            browseRepository
-                .getHomePage()
-                .onErr { resultError ->
-                    _browseScreenState.update { state ->
-                        state.copy(
-                            error = UiText.String(resultError.message()),
-                            initialLoading = false,
-                        )
+        pageJob?.cancel()
+        val sources = active
+        val previews = ConcurrentHashMap(homePreviews)
+        homePreviews = previews
+        _browseScreenState.update {
+            it.copy(initialLoading = it.homePageManga.isEmpty(), error = null)
+        }
+        pageJob = viewModelScope.launchIO {
+            if (browseScreenState.value.homePageManga.isEmpty()) {
+                if (!isOnline()) return@launchIO
+            } else if (!preferences.context.activeNetworkState().isOnline) return@launchIO
+            val failures = ConcurrentHashMap<DisplayScreenType, Set<String>>()
+            val deadline = CatalogRuntime.deadline()
+            val slots = permits
+            val additions = ConcurrentHashMap<DisplayScreenType, List<Entry>>()
+            val jobs = collectionOrders.map { (type, sort) ->
+                CatalogPager<Entry>(
+                        this,
+                        slots,
+                        sources.keys,
+                        { it.display.url },
+                        { key, page ->
+                            BrowseSession.entries(
+                                    sources.getValue(key),
+                                    page,
+                                    "",
+                                    sort,
+                                    collection = true,
+                                )
+                                ?.copy(more = false)
+                        },
+                    ) { entries, progress ->
+                        if (progress.failed.isNotEmpty()) failures[type] = progress.failed
+                        if (entries.isNotEmpty()) additions[type] = entries
                     }
+                    .request(deadline = deadline)
+            }
+            val result =
+                withTimeoutOrNull(deadline.remainingMillis()) { browseRepository.getHomePage() }
+            jobs.joinAll()
+            ensureActive()
+            var error: UiText? =
+                if (result == null) UiText.StringResource(R.string.mi_catalog_timeout) else null
+            val rows = mutableListOf<HomePageManga>()
+            result
+                ?.onOk { rows.addAll(it.toHomePageManga()) }
+                ?.onErr { error = UiText.String(it.message()) }
+            rows.retainFailedRows(browseScreenState.value.homePageManga, error != null, failures)
+            val keys = setOf(DEX) + sources.keys
+            for ((type, sort) in collectionOrders) {
+                val entries = additions[type] ?: continue
+                entries.forEach { entry ->
+                    entry.preview?.let { previews[entry.display.mangaId] = it }
                 }
-                .onOk { sections ->
-                    _browseScreenState.update { state ->
-                        state.copy(
-                            homePageManga =
-                                sections.toHomePageManga().updateVisibility(preferences),
-                            initialLoading = false,
-                        )
-                    }
-                }
+                val index = rows.indexOfFirst { it.displayScreenType == type }
+                val previous = rows.getOrNull(index)?.displayManga.orEmpty()
+                val row =
+                    HomePageManga(
+                        type,
+                        sort.mergeCatalogs(previous + entries.map { it.display }, keys),
+                    )
+                if (index < 0) rows.add(row) else rows[index] = row
+            }
+            val visible = rows.updateVisibility(preferences)
+            previews.keys.retainAll(
+                visible.flatMap { it.displayManga }.mapTo(hashSetOf()) { it.mangaId },
+            )
+            _browseScreenState.update { state ->
+                if (homePreviews !== previews || state.screenType != BrowseScreenType.Homepage)
+                    state
+                else
+                    state.copy(
+                        homePageManga = visible,
+                        error = error.takeIf { rows.isEmpty() },
+                        initialLoading = false,
+                    )
+            }
         }
     }
 
     private fun getFollows(forceUpdate: Boolean) {
-        viewModelScope.launchIO {
+        pageJob = viewModelScope.launchIO {
             if (!isOnline()) return@launchIO
             if (
                 forceUpdate ||
@@ -346,37 +493,23 @@ class BrowseViewModel : ViewModel() {
     }
 
     fun retry() {
-        viewModelScope.launchIO {
-            val initialLoading = _browseScreenState.value.page == 1
-            _browseScreenState.update { state ->
-                state.copy(initialLoading = initialLoading, error = null)
+        when (browseScreenState.value.screenType) {
+            BrowseScreenType.Homepage -> {
+                CatalogRuntime.clear()
+                getHomepage()
             }
-            when (browseScreenState.value.screenType) {
-                BrowseScreenType.Homepage -> getHomepage()
-                else -> getSearchPage()
-            }
+            BrowseScreenType.Follows -> getFollows(true)
+            else -> session?.next(true) ?: getSearchPage()
         }
     }
 
     fun getSearchPage() {
-        viewModelScope.launchIO {
-            if (!isOnline()) return@launchIO
-
-            _browseScreenState.update { state ->
-                state.copy(
-                    initialLoading = true,
-                    error = null,
-                    page = 1,
-                    pageLoading = false,
-                    screenType = BrowseScreenType.Filter,
-                    displayMangaHolder =
-                        DisplayMangaHolder(
-                            resultType = BrowseScreenType.Filter,
-                            allDisplayManga = listOf(),
-                            filteredDisplayManga = listOf(),
-                        ),
-                )
-            }
+        if (
+            browseScreenState.value.filters.queryMode != QueryType.Title &&
+                browseScreenState.value.selection.let { it.isNotEmpty() && DEX !in it }
+        )
+            return
+        viewModelScope.launch {
 
             // If no new search is provided, we use the existing filters in state
             val currentMode = browseScreenState.value.filters.queryMode
@@ -411,8 +544,7 @@ class BrowseViewModel : ViewModel() {
                 }
 
                 else -> {
-                    // Standard Title/Tag search
-                    paginator.loadNextItems()
+                    startCatalog()
                 }
             }
         }
@@ -577,18 +709,16 @@ class BrowseViewModel : ViewModel() {
     }
 
     fun resetFilter() {
-        viewModelScope.launchIO {
-            val resetFilters = createInitialDexFilter("")
-            _browseScreenState.update { it.copy(filters = resetFilters) }
+        _browseScreenState.update {
+            it.copy(
+                filters = createInitialDexFilter(""),
+                nativeFilters = it.nativeFilters - it.selection,
+            )
         }
     }
 
     fun filterChanged(newFilter: Filter) {
-        viewModelScope.launchIO {
-            _browseScreenState.update {
-                it.copy(filters = calculateDexFilter(it.filters, newFilter))
-            }
-        }
+        _browseScreenState.update { it.copy(filters = calculateDexFilter(it.filters, newFilter)) }
     }
 
     /** Add New Category */
@@ -604,13 +734,16 @@ class BrowseViewModel : ViewModel() {
     }
 
     fun changeScreenType(browseScreenType: BrowseScreenType, forceUpdate: Boolean = false) {
-        viewModelScope.launchIO {
-            when (browseScreenType) {
-                BrowseScreenType.Follows -> getFollows(forceUpdate)
-                BrowseScreenType.Filter -> getSearchPage()
-                else -> Unit
-            }
-            _browseScreenState.update { it.copy(screenType = browseScreenType, error = null) }
+        stopBrowse()
+        _browseScreenState.update {
+            it.copy(screenType = browseScreenType, error = null, initialLoading = false)
+        }
+        when (browseScreenType) {
+            BrowseScreenType.Follows -> getFollows(forceUpdate)
+            BrowseScreenType.Filter -> getSearchPage()
+            BrowseScreenType.Homepage ->
+                if (forceUpdate || browseScreenState.value.homePageManga.isEmpty()) getHomepage()
+            else -> Unit
         }
     }
 
@@ -649,31 +782,33 @@ class BrowseViewModel : ViewModel() {
     fun updateMangaForChanges() {
         if (!_browseScreenState.value.firstLoad) {
             viewModelScope.launchIO {
+                val before = _browseScreenState.value.homePageManga
                 val newHomePageManga =
-                    _browseScreenState.value.homePageManga
-                        .resyncHomePageManga(mangaRepository)
-                        .updateVisibility(preferences)
-                _browseScreenState.update { it.copy(homePageManga = newHomePageManga) }
+                    before.resyncHomePageManga(mangaRepository).updateVisibility(preferences)
+                _browseScreenState.update {
+                    if (it.homePageManga === before) it.copy(homePageManga = newHomePageManga)
+                    else it
+                }
             }
             viewModelScope.launchIO {
-                val allDisplayManga =
-                    _browseScreenState.value.displayMangaHolder.allDisplayManga
-                        .resyncDisplayManga(mangaRepository)
-                        .unique()
-                _browseScreenState.update {
-                    it.copy(
-                        displayMangaHolder =
-                            it.displayMangaHolder.copy(
-                                allDisplayManga = allDisplayManga.toList(),
-                                filteredDisplayManga =
-                                    allDisplayManga.filterVisibility(preferences).toList(),
-                                groupedDisplayManga =
-                                    it.displayMangaHolder.groupedDisplayManga.mapValues { (_, list)
-                                        ->
-                                        list.resyncDisplayManga(mangaRepository).toList()
-                                    },
-                            ),
-                    )
+                val before = browseScreenState.value.displayMangaHolder
+                val allDisplayManga = before.allDisplayManga.resyncDisplayManga(mangaRepository)
+                val groups =
+                    before.groupedDisplayManga.mapValues { (_, list) ->
+                        list.resyncDisplayManga(mangaRepository)
+                    }
+                _browseScreenState.update { old ->
+                    if (old.displayMangaHolder !== before) old
+                    else
+                        old.copy(
+                            displayMangaHolder =
+                                before.copy(
+                                    allDisplayManga = allDisplayManga,
+                                    filteredDisplayManga =
+                                        allDisplayManga.filterVisibility(preferences),
+                                    groupedDisplayManga = groups,
+                                ),
+                        )
                 }
             }
         }

@@ -60,6 +60,9 @@ import org.nekomanga.constants.Constants.TMP_FILE_SUFFIX
 import org.nekomanga.constants.MdConstants
 import org.nekomanga.data.database.repository.ChapterRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.ExtensionPages
+import org.nekomanga.data.extensions.imageKey
+import org.nekomanga.data.extensions.pageSource
 import org.nekomanga.domain.chapter.toSimpleChapter
 import org.nekomanga.domain.reader.ReaderPreferences
 import org.nekomanga.logging.TimberKt
@@ -252,7 +255,7 @@ class Downloader(
                                         it.status.value <= Download.State.DOWNLOADING.value &&
                                             !it.chapterItem.isUnavailable
                                     } // Ignore completed downloads, leave them in the queue
-                                    .groupBy { it.source }
+                                    .groupBy { (it.source as? ExtensionPages)?.id ?: it.source }
                                     .toList()
                                     .map { (_, downloads) -> downloads.take(2) }
                                     .flatten()
@@ -364,7 +367,7 @@ class Downloader(
                 // Filter out those already enqueued and create a download for each one.
                 .mapNotNull { chapter ->
                     if (queueState.value.none { it.chapterItem.id == chapter.id }) {
-                        val source = chapter.getHttpSource(sourceManager)
+                        val source = manga.pageSource { chapter.getHttpSource(sourceManager) }
                         Download(source, manga.toSimpleManga(), chapter)
                     } else {
                         null
@@ -504,10 +507,7 @@ class Downloader(
      * @param tmpDir the temporary directory of the download.
      */
     private suspend fun getOrDownloadImage(page: Page, download: Download, tmpDir: UniFile) {
-        // If the image URL is empty, do nothing
-        if (page.imageUrl == null) {
-            return
-        }
+        if (page.imageUrl.isNullOrBlank()) page.imageUrl = download.source.getImageUrl(page)
 
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
         val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
@@ -526,7 +526,13 @@ class Downloader(
             // If the image is already downloaded, do nothing. Otherwise download from network
             val file =
                 imageFile
-                    ?: copyImageFromCache(context, chapterCache, page.imageUrl!!, tmpDir, filename)
+                    ?: copyImageFromCache(
+                        context,
+                        chapterCache,
+                        download.source.imageKey(page.imageUrl!!),
+                        tmpDir,
+                        filename,
+                    )
                     ?: downloadImage(page, download.source, tmpDir, filename)
 
             // When the page is ready, set page path, progress (just in case) and status

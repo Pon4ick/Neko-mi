@@ -18,6 +18,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,8 +47,10 @@ import kotlinx.coroutines.launch
 import org.nekomanga.R
 import org.nekomanga.domain.category.CategoryItem
 import org.nekomanga.domain.manga.DisplayManga
+import org.nekomanga.mi.integration.WatchCatalogPackages
 import org.nekomanga.presentation.components.AppBar
 import org.nekomanga.presentation.components.ButtonGroup
+import org.nekomanga.presentation.components.LocalBrowseBadges
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.scaffold.RootScaffold
 import org.nekomanga.presentation.screens.browse.BrowseBottomSheet
@@ -61,6 +64,7 @@ import org.nekomanga.presentation.screens.browse.BrowseScreenType
 import org.nekomanga.presentation.screens.browse.BrowseViewModel
 import org.nekomanga.presentation.screens.browse.FilterActions
 import org.nekomanga.presentation.screens.browse.NavigationEvent
+import org.nekomanga.presentation.screens.browse.rememberOpenTitle
 import org.nekomanga.presentation.theme.Size
 
 @Composable
@@ -79,10 +83,15 @@ fun BrowseScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentUpdateMangaForChanges by rememberUpdatedState(browseViewModel::updateMangaForChanges)
 
+    WatchCatalogPackages(browseScreenState.sourceNames.keys) {
+        browseViewModel.refreshSources(null)
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 currentUpdateMangaForChanges()
+                browseViewModel.refreshSources(null)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -108,6 +117,10 @@ fun BrowseScreen(
     val filterActions =
         remember(browseViewModel) {
             FilterActions(
+                catalog = browseViewModel::catalog,
+                editNative = browseViewModel::editNative,
+                refreshSources = browseViewModel::refreshSources,
+                selectSources = browseViewModel::selectSources,
                 filterClick = browseViewModel::getSearchPage,
                 filterChanged = browseViewModel::filterChanged,
                 resetClick = browseViewModel::resetFilter,
@@ -118,26 +131,46 @@ fun BrowseScreen(
             )
         }
 
-    BrowseWrapper(
-        navigationRail = navigationRail,
-        bottomBar = bottomBar,
-        browseScreenState = browseScreenState,
-        mainDropdown = mainDropdown,
-        mainDropdownShowing = mainDropdownShowing,
-        switchDisplayClick = browseViewModel::switchDisplayMode,
-        libraryEntryVisibilityClick = browseViewModel::switchLibraryEntryVisibility,
-        windowSizeClass = windowSizeClass,
-        homeScreenTitleClick = { type -> onNavigateTo(Screens.Display(type)) },
-        openManga = { mangaId -> onNavigateTo(Screens.Manga(mangaId)) },
-        filterActions = filterActions,
-        addNewCategory = browseViewModel::addNewCategory,
-        toggleFavorite = browseViewModel::toggleFavorite,
-        loadNextPage = browseViewModel::loadNextItems,
-        retryClick = browseViewModel::retry,
-        otherClick = browseViewModel::otherClick,
-        changeScreenType = browseViewModel::changeScreenType,
-        randomClick = browseViewModel::randomManga,
-    )
+    val openTitle = rememberOpenTitle()
+    LaunchedEffect(browseScreenState.linkResult) {
+        browseScreenState.linkResult?.let(browseViewModel::consumeLink)?.let(openTitle)
+    }
+    CompositionLocalProvider(
+        LocalBrowseBadges provides
+            org.nekomanga.presentation.components.badgeStyle(
+                browseScreenState.showSource,
+                if (browseScreenState.selection.isEmpty()) browseScreenState.multipleSources
+                else browseScreenState.selection.size > 1,
+            ),
+    ) {
+        BrowseWrapper(
+            navigationRail = navigationRail,
+            bottomBar = bottomBar,
+            browseScreenState = browseScreenState,
+            mainDropdown = mainDropdown,
+            mainDropdownShowing = mainDropdownShowing,
+            switchDisplayClick = browseViewModel::switchDisplayMode,
+            libraryEntryVisibilityClick = browseViewModel::switchLibraryEntryVisibility,
+            windowSizeClass = windowSizeClass,
+            homeScreenTitleClick = { type -> onNavigateTo(Screens.Display(type)) },
+            openManga = { mangaId ->
+                if (mangaId < 0) browseViewModel.preview(mangaId)?.let(openTitle)
+                else onNavigateTo(Screens.Manga(mangaId))
+            },
+            filterActions = filterActions,
+            addNewCategory = browseViewModel::addNewCategory,
+            toggleFavorite = browseViewModel::toggleFavorite,
+            loadNextPage = browseViewModel::loadNextItems,
+            retryClick = browseViewModel::retry,
+            otherClick = browseViewModel::otherClick,
+            changeScreenType = { type ->
+                if (type == BrowseScreenType.Follows && !browseScreenState.isLoggedIn)
+                    onNavigateTo(Screens.Settings.Main(deepLink = Screens.Settings.MangaDex))
+                else browseViewModel.changeScreenType(type)
+            },
+            randomClick = browseViewModel::randomManga,
+        )
+    }
 }
 
 @Composable
@@ -215,6 +248,7 @@ private fun BrowseWrapper(
         bottomBar = bottomBar,
         topBar = {
             BrowseScreenTopBar(
+                refreshSources = filterActions.refreshSources,
                 browseScreenState = browseScreenState,
                 scrollBehavior = scrollBehavior,
                 mainDropDown = mainDropdown,
@@ -247,6 +281,7 @@ private fun BrowseWrapper(
         val haptic = LocalHapticFeedback.current
         fun mangaLongClick(displayManga: DisplayManga) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (displayManga.mangaId < 0) return openManga(displayManga.mangaId)
             if (!displayManga.inLibrary && browseScreenState.promptForCategories) {
                 scope.launch {
                     openSheet(
@@ -310,6 +345,8 @@ private fun BrowseWrapper(
 
                         BrowseScreenType.Filter -> {
                             BrowseFilterPage(
+                                state = browseScreenState,
+                                retry = retryClick,
                                 displayMangaHolder = browseScreenState.displayMangaHolder,
                                 isList = browseScreenState.isList,
                                 isComfortableGrid = browseScreenState.isComfortableGrid,
@@ -332,16 +369,13 @@ private fun BrowseWrapper(
 
             // hide these on initial load
             if (!browseScreenState.hideFooterButton) {
-                val items =
-                    remember(browseScreenState.isLoggedIn) {
-                        listOf(BrowseScreenType.Homepage) +
-                            if (browseScreenState.isLoggedIn) {
-                                listOf(BrowseScreenType.Follows)
-                            } else {
-                                emptyList()
-                            } +
-                            listOf(BrowseScreenType.Filter)
-                    }
+                val items = remember {
+                    listOf(
+                        BrowseScreenType.Homepage,
+                        BrowseScreenType.Follows,
+                        BrowseScreenType.Filter,
+                    )
+                }
 
                 val selectedItem =
                     when (browseScreenType) {

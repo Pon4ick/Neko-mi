@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.size
@@ -30,7 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ElevatedSuggestionChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,6 +106,7 @@ fun MergeSheet(
     openMergeSource: (String, String) -> Unit,
     removeMergeSource: (MergeMangaImpl) -> Unit,
     mergeMangaClick: (SourceMergeManga) -> Unit,
+    customSources: (() -> Unit)? = null,
 ) {
     var addingMergeSource by remember { mutableStateOf(false) }
     var selectedMergeType: MergeType? by remember { mutableStateOf(null) }
@@ -122,6 +123,7 @@ fun MergeSheet(
                 search = search,
                 openMergeSource = openMergeSource,
                 mergeMangaClick = mergeMangaClick,
+                customSources = customSources,
                 addingMergeSource = addingMergeSource,
                 selectedMergeType = selectedMergeType,
                 onMergeTypeSelected = { selectedMergeType = it },
@@ -159,6 +161,13 @@ fun MergeSheet(
                         themeColorState = themeColorState,
                         onClick = { addingMergeSource = true },
                     )
+                    customSources?.let {
+                        AddMergedSourceItem(
+                            themeColorState,
+                            stringResource(R.string.mi_link_titles),
+                            it,
+                        )
+                    }
                 }
             }
         }
@@ -176,6 +185,7 @@ private fun MergeSelectionSheet(
     search: (String, MergeType, List<String>) -> Unit,
     openMergeSource: (String, String) -> Unit,
     mergeMangaClick: (SourceMergeManga) -> Unit,
+    customSources: (() -> Unit)?,
     addingMergeSource: Boolean,
     selectedMergeType: MergeType?,
     onMergeTypeSelected: (MergeType?) -> Unit,
@@ -224,6 +234,13 @@ private fun MergeSelectionSheet(
                             title = validMergeType.name,
                         )
                     }
+                }
+                customSources?.let {
+                    AddMergedSourceItem(
+                        themeColorState,
+                        stringResource(R.string.mi_link_titles),
+                        it,
+                    )
                 }
             }
 
@@ -379,19 +396,23 @@ fun MergedItem(
 }
 
 @Composable
-fun AddMergedSourceItem(themeColorState: ThemeColorState, onClick: () -> Unit) {
+fun AddMergedSourceItem(
+    themeColorState: ThemeColorState,
+    label: String = stringResource(R.string.add_merge_source),
+    onClick: () -> Unit,
+) {
     OutlinedCard(
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth().padding(horizontal = Size.small),
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().height(Size.huge).clickable { onClick() },
+            modifier = Modifier.fillMaxWidth().heightIn(min = Size.huge).clickable { onClick() },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = stringResource(id = R.string.add_merge_source),
+                text = label,
                 color = themeColorState.primaryColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -508,11 +529,7 @@ private fun BoxScope.NonSuccessResultsAndChips(
     ) {
         Gap(Size.medium)
         when (searchResults) {
-            is MergeSearchResult.Loading ->
-                CircularProgressIndicator(
-                    color = themeColorState.primaryColor,
-                    modifier = Modifier.size(32.dp),
-                )
+            is MergeSearchResult.Loading -> ContainedLoadingIndicator()
 
             is MergeSearchResult.NoResult ->
                 Text(text = stringResource(id = R.string.no_results_found))

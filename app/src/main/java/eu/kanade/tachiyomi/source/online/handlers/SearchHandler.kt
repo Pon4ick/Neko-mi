@@ -4,6 +4,7 @@ import androidx.compose.ui.state.ToggleableState
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.andThen
+import com.github.michaelbull.result.getOrElse
 import com.github.michaelbull.result.mapError
 import eu.kanade.tachiyomi.network.services.MangaDexService
 import eu.kanade.tachiyomi.network.services.NetworkServices
@@ -13,11 +14,14 @@ import eu.kanade.tachiyomi.source.online.models.dto.MangaListDto
 import eu.kanade.tachiyomi.source.online.models.dto.asMdMap
 import eu.kanade.tachiyomi.source.online.utils.MdUtil
 import eu.kanade.tachiyomi.source.online.utils.toSourceManga
+import eu.kanade.tachiyomi.util.CatalogDeadline
 import eu.kanade.tachiyomi.util.getOrResultError
 import eu.kanade.tachiyomi.util.lang.toResultError
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.nekomanga.constants.MdConstants
 import org.nekomanga.core.network.ProxyRetrofitQueryMap
 import org.nekomanga.domain.SourceResult
@@ -87,7 +91,14 @@ class SearchHandler {
             }
     }
 
-    suspend fun search(page: Int, filters: DexFilters): Result<MangaListPage, ResultError> {
+    suspend fun search(page: Int, filters: DexFilters): Result<MangaListPage, ResultError> =
+        search(page, filters, null)
+
+    internal suspend fun search(
+        page: Int,
+        filters: DexFilters,
+        onResponse: ((MangaListDto) -> Unit)?,
+    ): Result<MangaListPage, ResultError> {
         return withContext(Dispatchers.IO) {
             val queryParameters = mutableMapOf<String, Any>()
 
@@ -169,7 +180,11 @@ class SearchHandler {
                 .andThen { response ->
                     TimberKt.d { "Page: $page" }
                     response.data.forEach { TimberKt.d { "#mangaid: ${it.id}" } }
-                    searchMangaParse(response)
+                    val dates =
+                        if (sortMode.sort.key == MdConstants.Sort.latest) chapterDates(response)
+                        else emptyMap()
+                    onResponse?.invoke(response)
+                    searchMangaParse(response, dates)
                 }
         }
     }
@@ -245,12 +260,43 @@ class SearchHandler {
         }
     }
 
-    private fun searchMangaParse(mangaListDto: MangaListDto): Result<MangaListPage, ResultError> {
+    private suspend fun chapterDates(response: MangaListDto): Map<String, Long> {
+        val ids = response.data.mapNotNull { it.attributes.latestUploadedChapter }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        return try {
+            withTimeoutOrNull(CatalogDeadline.chapterBudgetMillis()) {
+                    service
+                        .chapterDates(ids, ids.size)
+                        .getOrResultError("getting chapter dates")
+                        .getOrElse {
+                            return@withTimeoutOrNull emptyMap<String, Long>()
+                        }
+                        .data
+                        .associate { it.id to MdUtil.parseDate(it.attributes.readableAt) }
+                }
+                .orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun searchMangaParse(
+        mangaListDto: MangaListDto,
+        dates: Map<String, Long> = emptyMap(),
+    ): Result<MangaListPage, ResultError> {
         return com.github.michaelbull.result
             .runCatching {
                 val hasMoreResults = mangaListDto.limit + mangaListDto.offset < mangaListDto.total
                 val thumbQuality = mangaDexPreferences.coverQuality().get()
-                val mangaList = mangaListDto.data.map { it.toSourceManga(thumbQuality) }.toList()
+                val mangaList =
+                    mangaListDto.data.map { dto ->
+                        val manga = dto.toSourceManga(thumbQuality)
+                        dates[dto.attributes.latestUploadedChapter]?.let {
+                            manga.copy(uploadedAt = it)
+                        } ?: manga
+                    }
                 MangaListPage(hasNextPage = hasMoreResults, sourceManga = mangaList)
             }
             .mapError {

@@ -123,7 +123,7 @@ class PageHandler {
         val now = Date().time
 
         val pages = pageArray.mapIndexed { pos, imgUrl ->
-            Page(pos + 1, atHomeDto.baseUrl, imgUrl, chapterId)
+            Page(pos + 1, atHomeDto.baseUrl, imgUrl, mangaDexChapterId = chapterId)
         }
 
         imageHandler.updateTokenTracker(chapterId, atHomeDto.baseUrl, now)

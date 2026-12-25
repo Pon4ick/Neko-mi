@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.firebase.FirebaseApp
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.jobs.library.RepairInventory
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -45,7 +46,6 @@ import tachiyomi.core.network.PREF_DOH_CLOUDFLARE
 import tachiyomi.core.network.PREF_DOH_CONTROLD
 import tachiyomi.core.network.PREF_DOH_DNSPOD
 import tachiyomi.core.network.PREF_DOH_GOOGLE
-import tachiyomi.core.network.PREF_DOH_MULLVAD
 import tachiyomi.core.network.PREF_DOH_NJALLA
 import tachiyomi.core.network.PREF_DOH_QUAD101
 import tachiyomi.core.network.PREF_DOH_QUAD9
@@ -85,12 +85,19 @@ internal class AdvancedSettingsScreen(
         return listOf(
             Preference.PreferenceItem.SwitchPreference(
                 pref = preferences.sendCrashReports(),
+                enabled = FirebaseApp.getApps(context).isNotEmpty(),
                 title = stringResource(R.string.send_crash_report),
                 subtitle = stringResource(R.string.helps_fix_bugs),
                 onValueChanged = { enabled ->
                     setCrashlyticsCollectionEnabled(enabled)
                     true
                 },
+            ),
+            Preference.PreferenceItem.SwitchPreference(
+                pref = preferences.sendAnalytics(),
+                title = stringResource(R.string.mi_analytics),
+                subtitle = stringResource(R.string.mi_analytics_summary),
+                enabled = FirebaseApp.getApps(context).isNotEmpty(),
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(R.string.dump_crash_logs),
@@ -233,7 +240,6 @@ internal class AdvancedSettingsScreen(
                                     PREF_DOH_DNSPOD to stringResource(R.string.dnsPod),
                                     PREF_DOH_360 to stringResource(R.string.dns_360),
                                     PREF_DOH_QUAD101 to stringResource(R.string.quad_101),
-                                    PREF_DOH_MULLVAD to stringResource(R.string.mullvad),
                                     PREF_DOH_CONTROLD to stringResource(R.string.control_d),
                                     PREF_DOH_NJALLA to stringResource(R.string.njalla),
                                     PREF_DOH_SHECAN to stringResource(R.string.shecan),
@@ -377,6 +383,10 @@ internal class AdvancedSettingsScreen(
                 SearchTerm(
                     title = stringResource(R.string.send_crash_report),
                     subtitle = stringResource(R.string.helps_fix_bugs),
+                ),
+                SearchTerm(
+                    title = stringResource(R.string.mi_analytics),
+                    subtitle = stringResource(R.string.mi_analytics_summary),
                 ),
                 SearchTerm(
                     title = stringResource(R.string.dump_crash_logs),

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.nekomanga.R
+import org.nekomanga.data.extensions.pageSource
 import org.nekomanga.logging.TimberKt
 
 /** Loader used to retrieve the [PageLoader] for a given chapter. */
@@ -105,10 +106,13 @@ class ChapterLoader(
     /** Returns the page loader to use for this [chapter]. */
     private fun getPageLoader(chapter: ReaderChapter): PageLoader {
         val isDownloaded = downloadManager.isChapterDownloaded(chapter.chapter, manga, true)
-        val source = chapter.chapter.getHttpSource(sourceManager)
         return when {
             isDownloaded -> DownloadPageLoader(chapter, manga, downloadManager, downloadProvider)
-            else -> HttpPageLoader(chapter, source)
+            else ->
+                HttpPageLoader(
+                    chapter,
+                    manga.pageSource { chapter.chapter.getHttpSource(sourceManager) },
+                )
         }
     }
 }

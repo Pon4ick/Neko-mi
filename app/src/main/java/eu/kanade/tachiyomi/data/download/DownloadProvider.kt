@@ -10,9 +10,11 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.model.isLocalSource
 import eu.kanade.tachiyomi.source.model.isMergedChapter
 import eu.kanade.tachiyomi.util.lang.isUUID
+import okio.ByteString.Companion.encodeUtf8
 import org.nekomanga.R
 import org.nekomanga.constants.Constants
 import org.nekomanga.constants.Constants.TMP_DIR_SUFFIX
+import org.nekomanga.data.extensions.isDex
 import org.nekomanga.domain.storage.StorageManager
 import org.nekomanga.logging.TimberKt
 import tachiyomi.core.util.storage.DiskUtil
@@ -98,6 +100,7 @@ class DownloadProvider(
             .mapNotNull { mangaDir?.findFile(it) ?: mangaDir?.findFile("$it.cbz") }
             .firstOrNull()
             ?: mangaDir
+                ?.takeIf { isDex(manga.source, manga.url) }
                 ?.listFiles { _, filename ->
                     filename.contains(chapter.uuid()) && !filename.endsWith(TMP_DIR_SUFFIX)
                 }
@@ -136,6 +139,10 @@ class DownloadProvider(
         val mangaDir = findMangaDir(manga) ?: return emptyList()
 
         val idHashSet = chapters.map { it.mangadex_chapter_id }.toHashSet()
+        if (!isDex(manga.source, manga.url)) {
+            val names = chapters.map { getChapterDirName(it) }.toSet()
+            return mangaDir.listFiles().orEmpty().filter { it.name?.removeSuffix(".cbz") in names }
+        }
         val oldIdHashSet = chapters.mapNotNull { it.old_mangadex_id }.toHashSet()
         val chapterNameHashSet = chapters.map { it.name }.toHashSet()
         val scanalatorNameHashSet = chapters.map { getJ2kChapterName(it) }.toHashSet()
@@ -188,6 +195,9 @@ class DownloadProvider(
         val scanalatorCbzNameHashSet = chapters.map { "${getChapterDirName(it)}.cbz" }.toHashSet()
 
         val files = mangaDir.listFiles()?.asList() ?: return emptyList()
+        val independent =
+            if (isDex(manga.source, manga.url)) null
+            else chapters.map { getChapterDirName(it) }.toSet()
         val queuedTempNames =
             queuedChapters()
                 .map { getChapterDirName(it) }
@@ -199,6 +209,7 @@ class DownloadProvider(
                 if (fileName.endsWith(TMP_DIR_SUFFIX)) {
                     return@filter fileName !in queuedTempNames
                 }
+                if (independent != null) return@filter fileName.removeSuffix(".cbz") !in independent
                 if (fileName.startsWith("${Constants.LOCAL_SOURCE}_")) {
                     return@filter false
                 }
@@ -266,6 +277,8 @@ class DownloadProvider(
      * @param manga the manga to query.
      */
     fun getMangaDirName(manga: Manga): String {
+        if (!isDex(manga.source, manga.url))
+            return "mi-${manga.source}-${manga.url.encodeUtf8().sha256().hex()}"
         return DiskUtil.buildValidFilename(manga.displayTitle())
     }
 
@@ -275,6 +288,13 @@ class DownloadProvider(
      * @param chapter the chapter to query.
      */
     fun getChapterDirName(chapter: Chapter): String {
+        if (
+            chapter.mangadex_chapter_id.isEmpty() &&
+                !chapter.isMergedChapter() &&
+                !chapter.isLocalSource() &&
+                chapter.url.isNotBlank()
+        )
+            return "chapter-${chapter.url.encodeUtf8().sha256().hex()}"
         return when (chapter.isMergedChapter() || chapter.isLocalSource()) {
             true -> getJ2kChapterName(chapter)
             false -> DiskUtil.buildValidFilename(chapter.name, " - ${chapter.mangadex_chapter_id}")

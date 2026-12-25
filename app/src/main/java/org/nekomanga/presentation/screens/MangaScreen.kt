@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.core.content.getSystemService
 import androidx.core.graphics.ColorUtils
@@ -69,13 +73,25 @@ import eu.kanade.tachiyomi.util.system.sharedCacheDir
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import java.text.DateFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.nekomanga.R
 import org.nekomanga.constants.MdConstants
+import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.domain.snackbar.SnackbarColor
+import org.nekomanga.mi.alternatives.alternativeSources
+import org.nekomanga.mi.alternatives.alternativeSourcesEnabled
+import org.nekomanga.mi.linking.LinkControls
+import org.nekomanga.mi.linking.TitleLinkStore
+import org.nekomanga.mi.linking.byOwner
+import org.nekomanga.mi.linking.rememberLinkedChapters
+import org.nekomanga.mi.migration.MigrationSheet
+import org.nekomanga.mi.sources.SourceLinks
 import org.nekomanga.presentation.components.NekoColors
 import org.nekomanga.presentation.components.UiText
 import org.nekomanga.presentation.components.VerticalDivider
@@ -89,12 +105,17 @@ import org.nekomanga.presentation.components.snackbar.showSnackbarEvent
 import org.nekomanga.presentation.components.theme.ThemeColorState
 import org.nekomanga.presentation.components.theme.defaultThemeColorState
 import org.nekomanga.presentation.extensions.surfaceColorAtElevationCustomColor
+import org.nekomanga.presentation.screens.browse.ExtensionSheet
+import org.nekomanga.presentation.screens.browse.ExtensionSourcesSheet
 import org.nekomanga.presentation.screens.manga.ChapterHeader
 import org.nekomanga.presentation.screens.manga.DetailsBottomSheet
 import org.nekomanga.presentation.screens.manga.DetailsBottomSheetScreen
 import org.nekomanga.presentation.screens.manga.MangaChapterListItem
 import org.nekomanga.presentation.screens.manga.MangaDetailsHeader
+import org.nekomanga.presentation.screens.manga.MangaHeaderActions
 import org.nekomanga.presentation.screens.manga.MangaScreenTopBar
+import org.nekomanga.presentation.screens.manga.SourceErrorCard
+import org.nekomanga.presentation.screens.manga.rememberSourceAccess
 import org.nekomanga.presentation.theme.Size
 
 @Composable
@@ -136,11 +157,82 @@ fun MangaScreen(
 
     val screenState by mangaViewModel.mangaDetailScreenState.collectAsStateWithLifecycle()
 
+    val options = remember(context) { SourceOptions(context) }
+    val sourceId = screenState.manga.sourceId
+    val dex = screenState.manga.isDex
+    var sources by rememberSaveable { mutableStateOf(false) }
+    var manage by rememberSaveable { mutableStateOf(false) }
+    if (sources && !screenState.general.firstLoad) {
+        val openCatalog: (String) -> Unit = { key ->
+            manage = false
+            sources = false
+            onNavigate(Screens.Browse(sourceKey = key))
+        }
+        ExtensionSourcesSheet(
+            targetKey = if (dex) MdConstants.name else options.key(sourceId) ?: sourceId.toString(),
+            onClose = { sources = false },
+            managingExtensions = manage,
+            onOpen = openCatalog,
+            onManage = { manage = true },
+        )
+        if (manage) ExtensionSheet(openCatalog) { manage = false }
+    }
+    val linkStore = remember { TitleLinkStore() }
+    val id = mangaViewModel.mangaId
+    val membership =
+        remember(id) { linkStore.observe(id).map { Result.success(it) } }
+            .collectAsStateWithLifecycle(initialValue = null)
+    val linked = membership.value?.getOrNull()
+    var migrating by rememberSaveable(id) { mutableStateOf(false) }
+    var destination by rememberSaveable(id) { mutableStateOf<Pair<Long, String>?>(null) }
+    if ((migrating || destination != null) && membership.value != null)
+        MigrationSheet(id, linkStore, linked, destination) {
+            migrating = false
+            destination = null
+        }
+    var editor by rememberSaveable(id) { mutableStateOf(false) }
+    var query by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val linkTheme =
+        rememberThemeColorState(
+            screenState.general.themeBasedOffCovers,
+            screenState.general.vibrantColor,
+        )
+    if (editor && membership.value != null)
+        LinkControls(id, linkStore, linked, linkTheme, { onNavigate(Screens.Manga(it)) }) {
+            editor = false
+        }
+    val combined = linked?.let {
+        rememberLinkedChapters(mangaViewModel, linkStore, it, screenState, query)
+    }
+    val visible = combined?.state ?: screenState
     MangaScreenWrapper(
-        screenState = screenState,
+        themeColorState = linkTheme,
+        bookmarks = { onNavigate(Screens.Bookmarks(id)) },
+        migrate = { migrating = true },
+        alternatives =
+            if (alternativeSourcesEnabled()) {
+                alternativeSources(
+                    id,
+                    screenState.manga.dynamicCovers,
+                    screenState.manga.inLibrary,
+                    open = { onNavigate(Screens.Manga(it)) },
+                    migrate = { target, provider -> destination = target to provider },
+                )
+            } else {
+                {}
+            },
+        customSources = { editor = true },
+        linkedCount = linked?.group?.members?.count { it != id } ?: 0,
+        linkedSources = combined?.let { group -> { group.filters(linkTheme) } },
+        failures = combined?.failures.orEmpty(),
+        screenState = visible,
+        headerState = linked?.display(visible) ?: visible,
         windowSizeClass = windowSizeClass,
-        onRefresh = mangaViewModel::onRefresh,
-        onSearch = mangaViewModel::onSearch,
+        onRefresh = combined?.refresh ?: { mangaViewModel.onRefresh() },
+        onSearch = {
+            query = it
+            mangaViewModel.onSearch(it)
+        },
         updateSnackbarColor = mangaViewModel::updateSnackbarColor,
         snackbarHost = {
             NekoSnackbarHost(
@@ -157,6 +249,9 @@ fun MangaScreen(
             ),
         informationActions =
             InformationActions(
+                sourceName =
+                    if (dex) MdConstants.name else options.name(sourceId) ?: sourceId.toString(),
+                sourceClick = { sources = true },
                 titleLongClick = {
                     mangaViewModel.copiedToClipboard(it)
                     copyToClipboard(context, it, R.string.title)
@@ -232,12 +327,15 @@ fun MangaScreen(
 
                 withUIContext {
                     try {
-                        var url =
-                            mangaViewModel.sourceManager.mangaDex
-                                .mangaDetailsRequest(manga)
-                                .url
-                                .toString()
-                        url = "$url/" + manga.getSlug()
+                        val url =
+                            withContext(Dispatchers.IO) {
+                                if (dex)
+                                    mangaViewModel.sourceManager.mangaDex
+                                        .mangaDetailsRequest(manga)
+                                        .url
+                                        .toString() + "/" + manga.getSlug()
+                                else SourceLinks.share(manga) ?: manga.title
+                            }
                         val intent =
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/*"
@@ -294,13 +392,21 @@ fun MangaScreen(
             ChapterFilterActions(
                 changeSort = mangaViewModel::changeSortOption,
                 changeFilter = mangaViewModel::changeFilterOption,
-                changeScanlator = mangaViewModel::changeScanlatorOption,
+                changeScanlator =
+                    if (linked == null) mangaViewModel::changeScanlatorOption
+                    else
+                        { option ->
+                            mangaViewModel.changeLinkedScanlator(linked.titles.getValue(id), option)
+                        },
                 changeLanguage = mangaViewModel::changeLanguageOption,
                 setAsGlobal = mangaViewModel::setGlobalOption,
             ),
         chapterActions =
             ChapterActions(
-                mark = mangaViewModel::markChapters,
+                mark = { items, action ->
+                    if (combined == null) mangaViewModel.markChapters(items, action)
+                    else items.byOwner().forEach { mangaViewModel.markChapters(it, action) }
+                },
                 download = { chapterItems, downloadAction ->
                     if (
                         chapterItems.size == 1 &&
@@ -312,49 +418,59 @@ fun MangaScreen(
                             "${chapterItems[0].chapter.scanlator} not supported, try WebView",
                         )
                     } else {
-                        mangaViewModel.downloadChapters(chapterItems, downloadAction)
+                        if (combined != null)
+                            combined.download(mangaViewModel, chapterItems, downloadAction)
+                        else mangaViewModel.downloadChapters(chapterItems, downloadAction)
                     }
                 },
                 delete = mangaViewModel::deleteChapters,
                 clearRemoved = mangaViewModel::clearRemovedChapters,
                 openNext = {
-                    mangaViewModel.mangaDetailScreenState.value.chapters.nextUnreadChapter
-                        .simpleChapter
-                        ?.let { simpleChapter ->
-                            val chapter = simpleChapter.toDbChapter()
-                            val manga = mangaViewModel.getManga()
-                            if (
-                                chapter.scanlator != null &&
-                                    MdConstants.UnsupportedOfficialGroupList.contains(
-                                        chapter.scanlator,
-                                    )
-                            ) {
-                                context.toast("${chapter.scanlator} not supported, try WebView")
-                            } else if (
-                                !chapter.isAvailable(mangaViewModel.downloadManager, manga)
-                            ) {
-                                context.toast("Chapter is not available")
-                            } else {
-                                context.startActivity(
-                                    ReaderActivity.newIntent(context, manga, chapter),
+                    visible.chapters.nextUnreadChapter.simpleChapter?.let { simpleChapter ->
+                        val chapter = simpleChapter.toDbChapter()
+                        val manga =
+                            if (linked == null) mangaViewModel.getManga()
+                            else linked.titles[simpleChapter.mangaId] ?: return@let
+                        if (
+                            chapter.scanlator != null &&
+                                MdConstants.UnsupportedOfficialGroupList.contains(
+                                    chapter.scanlator,
                                 )
-                            }
+                        ) {
+                            context.toast("${chapter.scanlator} not supported, try WebView")
+                        } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
+                            context.toast("Chapter is not available")
+                        } else {
+                            context.startActivity(
+                                ReaderActivity.newIntent(context, manga, chapter),
+                            )
                         }
-                },
-                open = { chapterItem ->
-                    val chapter = chapterItem.chapter.toDbChapter()
-                    val manga = mangaViewModel.getManga()
-                    if (
-                        chapter.scanlator != null &&
-                            MdConstants.UnsupportedOfficialGroupList.contains(chapter.scanlator)
-                    ) {
-                        context.toast("${chapter.scanlator} not supported, try WebView")
-                    } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
-                        context.toast("Chapter is not available")
-                    } else {
-                        context.startActivity(ReaderActivity.newIntent(context, manga, chapter))
                     }
                 },
+                open = open@{ chapterItem ->
+                        val chapter = chapterItem.chapter.toDbChapter()
+                        val manga =
+                            if (linked == null) mangaViewModel.getManga()
+                            else linked.titles[chapterItem.chapter.mangaId] ?: return@open
+                        if (
+                            linked != null &&
+                                chapterItem.chapter.isUnavailable &&
+                                !chapterItem.isDownloaded
+                        ) {
+                            context.toast(R.string.mi_link_unavailable)
+                            return@open
+                        }
+                        if (
+                            chapter.scanlator != null &&
+                                MdConstants.UnsupportedOfficialGroupList.contains(chapter.scanlator)
+                        ) {
+                            context.toast("${chapter.scanlator} not supported, try WebView")
+                        } else if (!chapter.isAvailable(mangaViewModel.downloadManager, manga)) {
+                            context.toast("Chapter is not available")
+                        } else {
+                            context.startActivity(ReaderActivity.newIntent(context, manga, chapter))
+                        }
+                    },
                 blockScanlator = mangaViewModel::blockScanlator,
                 openComment = { chapterId -> mangaViewModel.openComment(context, chapterId) },
                 createMangaFolder = mangaViewModel::createMangaFolder,
@@ -362,11 +478,17 @@ fun MangaScreen(
                     if (chapterItem.chapter.isUnavailable) {
                         context.toast("Chapter is not available")
                     } else {
-                        val url = mangaViewModel.getChapterUrl(chapterItem.chapter)
+                        val url =
+                            mangaViewModel.getChapterUrl(
+                                chapterItem.chapter,
+                                linked?.titles?.get(chapterItem.chapter.mangaId),
+                            )
                         openWebView(url, chapterItem.chapter.name)
                     }
                 },
-                markPrevious = mangaViewModel::markPreviousChapters,
+                markPrevious = { item, read ->
+                    mangaViewModel.markPreviousChapters(item, read, combined?.shown)
+                },
             ),
         openWebView = openWebView,
         onBackPressed = onBackPressed,
@@ -375,6 +497,15 @@ fun MangaScreen(
 
 @Composable
 private fun MangaScreenWrapper(
+    themeColorState: ThemeColorState,
+    bookmarks: () -> Unit,
+    migrate: () -> Unit,
+    alternatives: @Composable () -> Unit,
+    customSources: () -> Unit,
+    linkedCount: Int,
+    linkedSources: (@Composable () -> Unit)?,
+    failures: String,
+    headerState: MangaConstants.MangaDetailScreenState,
     screenState: MangaConstants.MangaDetailScreenState,
     windowSizeClass: WindowSizeClass,
     onRefresh: () -> Unit,
@@ -398,13 +529,8 @@ private fun MangaScreenWrapper(
     snackbarHost: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val openSource = rememberSourceAccess(screenState.manga.sourceId)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    val themeColorState =
-        rememberThemeColorState(
-            themeBasedOffCovers = screenState.general.themeBasedOffCovers,
-            vibrantColor = screenState.general.vibrantColor,
-        )
 
     LaunchedEffect(themeColorState) {
         updateSnackbarColor(
@@ -434,6 +560,11 @@ private fun MangaScreenWrapper(
             sheetState = sheetState,
             content = {
                 DetailsBottomSheet(
+                    customSources = {
+                        currentBottomSheet = null
+                        customSources()
+                    },
+                    linkedSources = linkedSources,
                     currentScreen = currentBottomSheet!!,
                     themeColorState = themeColorState,
                     mangaDetailScreenState = screenState,
@@ -495,7 +626,7 @@ private fun MangaScreenWrapper(
     }
 
     val refreshState =
-        remember(screenState.general.isRefreshing, themeColorState) {
+        remember(screenState.general.isRefreshing, themeColorState, onRefresh) {
             RefreshState(
                 enabled = true,
                 isRefreshing = screenState.general.isRefreshing,
@@ -532,6 +663,8 @@ private fun MangaScreenWrapper(
         snackbarHost = snackbarHost,
         topBar = {
             MangaScreenTopBar(
+                bookmarks = bookmarks,
+                migrate = migrate,
                 screenState = screenState,
                 chapterActions = chapterActions,
                 themeColorState = themeColorState,
@@ -541,44 +674,86 @@ private fun MangaScreenWrapper(
             )
         },
     ) { contentPadding ->
-        if (isTablet) {
-            SideBySideLayout(
-                incomingContentPadding = contentPadding,
-                isInitialized = isInitialized,
-                screenState = screenState,
-                windowSizeClass = windowSizeClass,
-                themeColorState = themeColorState,
-                chapterActions = chapterActions,
-                informationActions = informationActions,
-                descriptionActions = descriptionActions,
-                onSimilarClick = onSimilarClick,
-                onShareClick = onShareClick,
-                onToggleFavorite = onToggleFavoriteAction,
-                generatePalette = generatePalette,
-                onOpenSheet = ::openSheet,
-                categoryActions = categoryActions,
-                onBookmark = onBookmark,
-                onRead = onRead,
-            )
-        } else {
-            VerticalLayout(
-                incomingContentPadding = contentPadding,
-                isInitialized = isInitialized,
-                screenState = screenState,
-                windowSizeClass = windowSizeClass,
-                themeColorState = themeColorState,
-                chapterActions = chapterActions,
-                informationActions = informationActions,
-                descriptionActions = descriptionActions,
-                onSimilarClick = onSimilarClick,
-                onShareClick = onShareClick,
-                onToggleFavorite = onToggleFavoriteAction,
-                generatePalette = generatePalette,
-                onOpenSheet = ::openSheet,
-                categoryActions = categoryActions,
-                onBookmark = onBookmark,
-                onRead = onRead,
-            )
+        MangaScreenContent(
+            contentPadding,
+            isTablet,
+            themeColorState,
+            header = {
+                MangaDetailsHeader(
+                    mangaDetailScreenState = headerState,
+                    linkedCount = linkedCount,
+                    isInitialized = isInitialized,
+                    windowSizeClass = windowSizeClass,
+                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
+                    themeColorState = themeColorState,
+                    generatePalette = generatePalette,
+                    actions =
+                        MangaHeaderActions(
+                            toggleFavorite = onToggleFavoriteAction,
+                            onCategoriesClick = {
+                                openSheet(
+                                    DetailsBottomSheetScreen.CategoriesSheet(
+                                        setCategories = categoryActions.set,
+                                    ),
+                                )
+                            },
+                            onTrackingClick = { openSheet(DetailsBottomSheetScreen.TrackingSheet) },
+                            onArtworkClick = { openSheet(DetailsBottomSheetScreen.ArtworkSheet) },
+                            onSimilarClick = onSimilarClick,
+                            onMergeClick = {
+                                if (screenState.manga.isDex)
+                                    openSheet(DetailsBottomSheetScreen.MergeSheet)
+                                else customSources()
+                            },
+                            onLinksClick = {
+                                openSheet(DetailsBottomSheetScreen.ExternalLinksSheet)
+                            },
+                            onShareClick = onShareClick,
+                        ),
+                    descriptionActions = descriptionActions,
+                    informationActions = informationActions,
+                    onQuickReadClick = chapterActions.openNext,
+                    belowTags = alternatives,
+                )
+                if (
+                    isInitialized &&
+                        !screenState.general.isSearching &&
+                        headerState.manga.currentDescription.isBlank()
+                ) {
+                    alternatives()
+                }
+            },
+        ) {
+            if (isInitialized) {
+                if (failures.isNotEmpty())
+                    item(key = "mi_errors") {
+                        TextButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.mi_link_failed, failures))
+                        }
+                    }
+                screenState.general.sourceErrorRes?.let { error ->
+                    item(key = "source_error") {
+                        SourceErrorCard(
+                            error,
+                            informationActions.sourceName,
+                            themeColorState,
+                            openSource,
+                            onRefresh,
+                        )
+                    }
+                }
+                chapterList(
+                    chapters =
+                        if (screenState.general.isSearching) screenState.general.searchChapters
+                        else screenState.chapters.activeChapters,
+                    screenState = screenState,
+                    themeColorState = themeColorState,
+                    chapterActions = chapterActions,
+                    onBookmark = onBookmark,
+                    onRead = onRead,
+                    onOpenSheet = ::openSheet,
+                )
+            }
         }
 
         if (screenState.general.removedChapters.isNotEmpty()) {
@@ -632,103 +807,35 @@ private fun LazyListScope.chapterList(
 }
 
 @Composable
-private fun VerticalLayout(
+internal fun MangaScreenContent(
     incomingContentPadding: PaddingValues,
-    isInitialized: Boolean,
-    screenState: MangaConstants.MangaDetailScreenState,
-    windowSizeClass: WindowSizeClass,
+    isTablet: Boolean,
     themeColorState: ThemeColorState,
-    categoryActions: CategoryActions,
-    chapterActions: ChapterActions,
-    informationActions: InformationActions,
-    descriptionActions: DescriptionActions,
-    onSimilarClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    generatePalette: (Drawable) -> Unit,
-    onOpenSheet: (DetailsBottomSheetScreen) -> Unit,
-    onBookmark: (ChapterItem) -> Unit,
-    onRead: (ChapterItem) -> Unit,
+    header: @Composable () -> Unit,
+    chapters: LazyListScope.() -> Unit,
 ) {
-    val contentPadding = PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
-    val listState = rememberLazyListState()
+    if (!isTablet) {
+        val contentPadding = PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
+        val listState = rememberLazyListState()
 
-    VerticalFastScroller(
-        listState = listState,
-        modifier = Modifier.fillMaxSize(),
-        thumbColor = themeColorState.primaryColor,
-        topContentPadding = incomingContentPadding.calculateTopPadding(),
-        bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
-    ) {
-        LazyColumn(
-            state = listState,
+        VerticalFastScroller(
+            listState = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
+            thumbColor = themeColorState.primaryColor,
+            topContentPadding = incomingContentPadding.calculateTopPadding(),
+            bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
         ) {
-            item(key = "header") {
-                MangaDetailsHeader(
-                    mangaDetailScreenState = screenState,
-                    isInitialized = isInitialized,
-                    windowSizeClass = windowSizeClass,
-                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
-                    themeColorState = themeColorState,
-                    generatePalette = generatePalette,
-                    toggleFavorite = onToggleFavorite,
-                    onCategoriesClick = {
-                        onOpenSheet(
-                            DetailsBottomSheetScreen.CategoriesSheet(
-                                setCategories = categoryActions.set,
-                            ),
-                        )
-                    },
-                    onTrackingClick = { onOpenSheet(DetailsBottomSheetScreen.TrackingSheet) },
-                    onArtworkClick = { onOpenSheet(DetailsBottomSheetScreen.ArtworkSheet) },
-                    onSimilarClick = onSimilarClick,
-                    onMergeClick = { onOpenSheet(DetailsBottomSheetScreen.MergeSheet) },
-                    onLinksClick = { onOpenSheet(DetailsBottomSheetScreen.ExternalLinksSheet) },
-                    onShareClick = onShareClick,
-                    descriptionActions = descriptionActions,
-                    informationActions = informationActions,
-                    onQuickReadClick = { chapterActions.openNext() },
-                )
-            }
-            if (isInitialized) {
-                chapterList(
-                    chapters =
-                        if (screenState.general.isSearching) screenState.general.searchChapters
-                        else screenState.chapters.activeChapters,
-                    screenState = screenState,
-                    themeColorState = themeColorState,
-                    chapterActions = chapterActions,
-                    onBookmark = onBookmark,
-                    onRead = onRead,
-                    onOpenSheet = onOpenSheet,
-                )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = contentPadding,
+            ) {
+                item(key = "header") { header() }
+                chapters()
             }
         }
+        return
     }
-}
-
-@Composable
-private fun SideBySideLayout(
-    incomingContentPadding: PaddingValues,
-    isInitialized: Boolean,
-    screenState: MangaConstants.MangaDetailScreenState,
-    windowSizeClass: WindowSizeClass,
-    themeColorState: ThemeColorState,
-    categoryActions: CategoryActions,
-    chapterActions: ChapterActions,
-    informationActions: InformationActions,
-    descriptionActions: DescriptionActions,
-    onSimilarClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    generatePalette: (Drawable) -> Unit,
-    onOpenSheet: (DetailsBottomSheetScreen) -> Unit,
-    onBookmark: (ChapterItem) -> Unit,
-    onRead: (ChapterItem) -> Unit,
-) {
-
     val detailsContentPadding =
         PaddingValues(bottom = incomingContentPadding.calculateBottomPadding())
 
@@ -743,33 +850,7 @@ private fun SideBySideLayout(
             modifier = Modifier.fillMaxWidth(.5f).fillMaxHeight(),
             contentPadding = detailsContentPadding,
         ) {
-            item(key = "header") {
-                MangaDetailsHeader(
-                    mangaDetailScreenState = screenState,
-                    isInitialized = isInitialized,
-                    windowSizeClass = windowSizeClass,
-                    isLoggedIntoTrackers = screenState.track.loggedInTrackService.isNotEmpty(),
-                    themeColorState = themeColorState,
-                    generatePalette = generatePalette,
-                    toggleFavorite = onToggleFavorite,
-                    onCategoriesClick = {
-                        onOpenSheet(
-                            DetailsBottomSheetScreen.CategoriesSheet(
-                                setCategories = categoryActions.set,
-                            ),
-                        )
-                    },
-                    onTrackingClick = { onOpenSheet(DetailsBottomSheetScreen.TrackingSheet) },
-                    onArtworkClick = { onOpenSheet(DetailsBottomSheetScreen.ArtworkSheet) },
-                    onSimilarClick = onSimilarClick,
-                    onMergeClick = { onOpenSheet(DetailsBottomSheetScreen.MergeSheet) },
-                    onLinksClick = { onOpenSheet(DetailsBottomSheetScreen.ExternalLinksSheet) },
-                    onShareClick = onShareClick,
-                    descriptionActions = descriptionActions,
-                    informationActions = informationActions,
-                    onQuickReadClick = { chapterActions.openNext() },
-                )
-            }
+            item(key = "header") { header() }
         }
 
         VerticalDivider(Modifier.align(Alignment.TopCenter))
@@ -785,19 +866,7 @@ private fun SideBySideLayout(
             bottomContentPadding = incomingContentPadding.calculateBottomPadding(),
         ) {
             LazyColumn(state = listState, contentPadding = chapterContentPadding) {
-                if (isInitialized) {
-                    chapterList(
-                        chapters =
-                            if (screenState.general.isSearching) screenState.general.searchChapters
-                            else screenState.chapters.activeChapters,
-                        screenState = screenState,
-                        themeColorState = themeColorState,
-                        chapterActions = chapterActions,
-                        onBookmark = onBookmark,
-                        onRead = onRead,
-                        onOpenSheet = onOpenSheet,
-                    )
-                }
+                chapters()
             }
         }
     }
@@ -873,7 +942,7 @@ private fun getButtonThemeColor(buttonColor: Color, isNightMode: Boolean): Color
 }
 
 /** Copy the Device and App info to clipboard */
-private fun copyToClipboard(context: Context, content: String, @StringRes label: Int) {
+internal fun copyToClipboard(context: Context, content: String, @StringRes label: Int) {
     val clipboard = context.getSystemService<ClipboardManager>()!!
     clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(label), content))
 }

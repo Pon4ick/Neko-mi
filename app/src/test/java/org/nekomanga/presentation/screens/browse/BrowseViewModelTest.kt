@@ -3,6 +3,7 @@ package org.nekomanga.presentation.screens.browse
 import android.content.Context
 import com.github.michaelbull.result.Ok
 import eu.kanade.tachiyomi.data.database.models.BrowseFilterImpl
+import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.util.system.NetworkState
 import eu.kanade.tachiyomi.util.system.activeNetworkState
@@ -14,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
@@ -27,6 +29,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.nekomanga.constants.MdConstants
@@ -34,6 +40,7 @@ import org.nekomanga.core.security.SecurityPreferences
 import org.nekomanga.data.database.repository.BrowseFilterRepository
 import org.nekomanga.data.database.repository.CategoryRepository
 import org.nekomanga.data.database.repository.MangaRepository
+import org.nekomanga.data.extensions.ExtensionTitles
 import org.nekomanga.data.repository.BrowseRepository
 import org.nekomanga.domain.details.MangaDetailsPreferences
 import org.nekomanga.domain.filter.DexFilters
@@ -126,6 +133,16 @@ class BrowseViewModelTest {
         calculateDexFilterUseCase = CalculateDexFilterUseCase()
 
         every { mockPreferences.context } returns mockContext
+        every { mockPreferences.showBrowseSourceBadges() } returns mockPreference(true)
+        every { mockPreferences.preferenceStore.getBoolean(any(), any()) } answers
+            {
+                mockPreference(secondArg<Boolean>())
+            }
+        every { mockPreferences.preferenceStore.getInt(any(), any()) } answers
+            {
+                mockPreference(secondArg<Int>())
+            }
+        every { mockPreferences.showLibrarySourceBadges() } returns mockPreference(true)
         every { mockPreferences.browseAsList() } returns mockPreference(false)
         every { mockPreferences.browseDisplayMode() } returns mockPreference(0)
         every { mockPreferences.useVividColorHeaders() } returns mockPreference(true)
@@ -191,6 +208,62 @@ class BrowseViewModelTest {
         Injekt.addSingleton(categoryUseCases)
         Injekt.addSingleton(mockMangaUseCases)
         Injekt.addSingleton(calculateDexFilterUseCase)
+    }
+
+    @Test
+    fun `enabled catalog augments latest uploads without replacing homepage`() = runTest {
+        val source = mockk<eu.kanade.tachiyomi.source.Source>()
+        val manga =
+            eu.kanade.tachiyomi.source.model.SManga.create().apply {
+                title = "Latest"
+                url = "/latest"
+            }
+        every { source.id } returns 123L
+        mockkObject(ExtensionTitles)
+        every { ExtensionTitles.key(123L) } returns "id"
+        coEvery { mockMangaRepository.getMangaByUrls(listOf(manga.url)) } returns
+            listOf(
+                Manga.create(manga.url, manga.title, 123L).apply { favorite = true },
+            )
+        every { source.supportsLatest } returns true
+        every { source.getFilterList() } returns eu.kanade.tachiyomi.source.model.FilterList()
+        coEvery { source.getLatestUpdates(1) } returns
+            eu.kanade.tachiyomi.source.model.MangasPage(listOf(manga), true)
+        mockkStatic(Context::activeCatalogs)
+        every { any<Context>().activeCatalogs(any()) } returns
+            listOf(BrowseSource("id", "Example", "1", source))
+        every {
+            mockContext.applicationContext
+                .getSharedPreferences("extension_sources", 0)
+                .getStringSet("disabled", null)
+        } returns emptySet()
+        val viewModel = BrowseViewModel()
+        advanceUntilIdle()
+        val state = viewModel.browseScreenState.value
+        org.junit.Assert.assertEquals(BrowseScreenType.Homepage, state.screenType)
+        val section = state.homePageManga.single()
+        org.junit.Assert.assertEquals(
+            eu.kanade.tachiyomi.ui.source.latest.DisplayScreenType.LatestChapters,
+            section.displayScreenType,
+        )
+        val item = section.displayManga.single()
+        assertTrue(item.inLibrary)
+        org.junit.Assert.assertSame(manga, viewModel.preview(item.mangaId)?.manga)
+        viewModel.updateMangaForChanges()
+        advanceUntilIdle()
+        org.junit.Assert.assertEquals(
+            section,
+            viewModel.browseScreenState.value.homePageManga.single(),
+        )
+        every { any<Context>().activeNetworkState() } returns
+            NetworkState(isConnected = false, isValidated = false, isUnmetered = false)
+        viewModel.retry()
+        advanceUntilIdle()
+        val offline = viewModel.browseScreenState.value
+        assertFalse(offline.initialLoading)
+        assertNull(offline.error)
+        assertTrue(offline.homePageManga.single() == section)
+        assertSame(manga, viewModel.preview(item.mangaId)?.manga)
     }
 
     @After

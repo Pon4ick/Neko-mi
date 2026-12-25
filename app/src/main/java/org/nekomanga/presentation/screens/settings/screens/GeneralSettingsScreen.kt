@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import org.nekomanga.R
+import org.nekomanga.mi.updates.updateChannelPreference
 import org.nekomanga.presentation.screens.settings.Preference
 import org.nekomanga.presentation.screens.settings.widgets.SearchTerm
 
@@ -86,6 +87,7 @@ internal class GeneralSettingsScreen(
             title = stringResource(R.string.auto_updates),
             preferenceItems =
                 listOf(
+                    preferencesHelper.updateChannelPreference(),
                     Preference.PreferenceItem.ListPreference(
                         pref = preferencesHelper.appShouldAutoUpdate(),
                         title = stringResource(R.string.auto_update_app),
@@ -117,6 +119,10 @@ internal class GeneralSettingsScreen(
                     title = stringResource(R.string.series_opens_new_chapters),
                     subtitle = stringResource(R.string.no_new_chapters_open_details),
                     group = stringResource(R.string.app_shortcuts),
+                ),
+                SearchTerm(
+                    title = stringResource(R.string.mi_update_channel),
+                    group = stringResource(R.string.auto_updates),
                 ),
                 SearchTerm(
                     title = stringResource(R.string.auto_update_app),

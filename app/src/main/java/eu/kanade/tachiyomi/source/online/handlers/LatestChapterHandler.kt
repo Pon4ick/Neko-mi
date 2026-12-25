@@ -105,12 +105,15 @@ class LatestChapterHandler {
                             .mapNotNull { mangaDtoMap[it] }
                             .sortedByDescending { result[it.id]!!.first().attributes.readableAt }
                             .map {
-                                val chapterName =
-                                    result[it.id]?.firstOrNull()?.buildChapterName() ?: ""
+                                val chapter = result.getValue(it.id).first()
                                 it.toSourceManga(
-                                    coverQuality = thumbQuality,
-                                    displayText = chapterName,
-                                )
+                                        coverQuality = thumbQuality,
+                                        displayText = chapter.buildChapterName(),
+                                    )
+                                    .copy(
+                                        uploadedAt =
+                                            MdUtil.parseDate(chapter.attributes.readableAt),
+                                    )
                             }
 
                     Ok(
