@@ -144,3 +144,6 @@
 -keep class okhttp3.zstd.** { *; }
 # InkStory calls the Okio facade directly from its own DEX.
 -keep class com.squareup.zstd.okio.OkioZstd { public static *; }
+# libzstd-kmp looks up both classes and their byte counters by name during JNI startup.
+-keep class com.squareup.zstd.ZstdCompressor { *; }
+-keep class com.squareup.zstd.ZstdDecompressor { *; }
