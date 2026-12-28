@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -19,7 +20,9 @@ import jp.wasabeef.gap.Gap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.nekomanga.R
+import org.nekomanga.data.extensions.MiOptions
 import org.nekomanga.mi.integration.WatchCatalogPackages
+import org.nekomanga.presentation.extensions.collectAsStateWithLifecycle
 import org.nekomanga.presentation.theme.Size
 
 private enum class Sort(val label: Int) {
@@ -28,20 +31,33 @@ private enum class Sort(val label: Int) {
     Updated(R.string.alt_freshness),
 }
 
+internal enum class DiscoverySlot {
+    Tags,
+    Chapters,
+    NoDescription,
+}
+
 // Collect at the screen, even when the lazy header is off screen.
 @Composable
 internal fun alternativeSources(
     id: Long,
     dynamicCovers: Boolean,
     inLibrary: Boolean,
+    waitingForDetails: Boolean,
     open: (Long) -> Unit,
     migrate: (Long, String) -> Unit,
-): @Composable () -> Unit {
+): @Composable (DiscoverySlot) -> Unit {
+    // Wait for the first metadata update. Keep the session on subsequent refreshes.
+    var started by rememberSaveable(id) { mutableStateOf(false) }
+    if (!started) {
+        if (waitingForDetails) return {}
+        SideEffect { started = true }
+    }
     val model = viewModel(key = "alternatives:$id") { AlternativesViewModel(id) }
     val state = model.state.collectAsStateWithLifecycle()
     WatchSources(state, model)
     var showAll by rememberSaveable(id) { mutableStateOf(false) }
-    var settings by rememberSaveable(id) { mutableStateOf(false) }
+    var editingParts by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }
     val scope = rememberCoroutineScope()
     var resolving by remember(id) { mutableStateOf<Job?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
@@ -61,6 +77,9 @@ internal fun alternativeSources(
             }
         }
     }
+    LaunchedEffect(state.value.settings.showAlternatives, state.value.loading) {
+        if (!state.value.loading && !state.value.settings.showAlternatives) showAll = false
+    }
     if (showAll) {
         ComparisonSheet(
             state.value,
@@ -69,11 +88,13 @@ internal fun alternativeSources(
             model::refresh,
             model::compare,
             select,
-            settings = { settings = true },
+            settings = { editingParts = false },
             close = { showAll = false },
         )
     }
-    if (settings) AlternativePreferences(state.value, model::save) { settings = false }
+    editingParts?.let {
+        AlternativePreferences(it, state.value.sources.ifEmpty { null }) { editingParts = null }
+    }
     if (resolving != null || failed) {
         val dismiss = {
             resolving?.cancel()
@@ -99,15 +120,50 @@ internal fun alternativeSources(
             },
         )
     }
-    return {
-        AlternativeStrip(
-            state.value,
-            dynamicCovers,
-            model::refresh,
-            { settings = true },
-            { showAll = true },
-            { select(it, false) },
-        )
+    val options = remember { MiOptions() }
+    val sourcePosition by options.alternativePosition.collectAsStateWithLifecycle()
+    val seriesPosition by options.seriesPosition.collectAsStateWithLifecycle()
+    return strip@{ slot ->
+        fun placed(position: Int) =
+            slot == DiscoverySlot.NoDescription ||
+                (slot == DiscoverySlot.Chapters) == (position == 1)
+        val current = state.value
+        val sourcesHere = current.settings.showAlternatives && placed(sourcePosition)
+        val partsHere = current.settings.series && placed(seriesPosition)
+        if (!sourcesHere && !partsHere) return@strip
+        val searched = current.settings.searchScope(current.manualRefresh)
+        CompositionLocalProvider(
+            LocalRippleConfiguration provides RippleConfiguration(),
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        ) {
+            @Composable
+            fun strip(parts: Boolean) {
+                val wasSearched =
+                    current.searched && (if (parts) searched.series else searched.showAlternatives)
+                AlternativeStrip(
+                    current.copy(
+                        settings = current.settings.copy(showAlternatives = !parts),
+                        searched = wasSearched,
+                        results = if (parts) emptyList() else current.results,
+                        parts = if (parts) current.parts else emptyList(),
+                    ),
+                    dynamicCovers,
+                    model::refresh,
+                    { editingParts = parts },
+                    { showAll = true },
+                    { select(it, false) },
+                )
+            }
+            if (sourcesHere) strip(false)
+            if (
+                partsHere &&
+                    (!current.settings.showAlternatives ||
+                        current.parts.isNotEmpty() ||
+                        !searched.series ||
+                        (!current.searched && !sourcesHere))
+            )
+                strip(true)
+        }
     }
 }
 
@@ -126,27 +182,32 @@ private fun AlternativeStrip(
     viewAll: () -> Unit,
     open: (Alternative) -> Unit,
 ) {
-    val pending = state.loading || state.enriching
+    val backgroundSearch = state.loading && !state.manualRefresh
+    val firstRow = if (state.settings.showAlternatives) state.results else state.parts
+    val placeholders = backgroundSearch && firstRow.isEmpty()
+    if (placeholders && (!state.settings.showAlternatives || !state.settings.automatic)) return
+    val padding = PaddingValues(start = Size.medium, end = Size.medium, top = Size.small)
     Column(Modifier.fillMaxWidth().padding(bottom = Size.small)) {
         Column(Modifier.padding(horizontal = Size.medium)) {
             Heading(state, refresh, settings, viewAll)
-            if (!pending) DiscoveryStatus(state, refresh)
+            if (!backgroundSearch) DiscoveryStatus(state, refresh)
         }
-        if (state.results.isNotEmpty() || pending) {
+        if (placeholders) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = Size.medium, vertical = Size.small),
+                modifier = Modifier.progressSemantics(),
+                userScrollEnabled = false,
+                contentPadding = padding,
                 horizontalArrangement = Arrangement.spacedBy(Size.smedium),
             ) {
-                items(state.results, key = { it.key }) { item ->
+                items(12) { AlternativePlaceholder() }
+            }
+        } else if (firstRow.isNotEmpty()) {
+            LazyRow(
+                contentPadding = padding,
+                horizontalArrangement = Arrangement.spacedBy(Size.smedium),
+            ) {
+                items(firstRow, key = { it.key }) { item ->
                     CompactAlternative(item, dynamic, Modifier.animateItem()) { open(item) }
-                }
-                if (pending) {
-                    // Do not anchor the first visible item to the loader when results arrive.
-                    item(key = if (state.results.isEmpty()) "initial" else "pending") {
-                        PendingAlternative(
-                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                        )
-                    }
                 }
             }
         }
@@ -166,7 +227,9 @@ private fun Heading(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.alt_title),
+            stringResource(
+                if (state.settings.showAlternatives) R.string.alt_title else R.string.alt_parts,
+            ),
             Modifier.weight(1f).widthIn(min = Size.squareCoverLarge),
             style = MaterialTheme.typography.titleMedium,
         )
@@ -175,7 +238,13 @@ private fun Heading(
                 Icon(Icons.Outlined.Refresh, stringResource(R.string.alt_refresh))
             }
             IconButton(onClick = settings) {
-                Icon(Icons.Outlined.Settings, stringResource(R.string.alt_settings))
+                Icon(
+                    Icons.Outlined.Settings,
+                    stringResource(
+                        if (state.settings.showAlternatives) R.string.alt_source_settings
+                        else R.string.alt_parts_settings,
+                    ),
+                )
             }
             if (viewAll != null && state.results.isNotEmpty()) {
                 TextButton(onClick = viewAll) {
@@ -200,6 +269,8 @@ private fun DiscoveryStatus(state: AlternativesState, refresh: () -> Unit) {
             )
         }
         state.loading -> ContainedLoadingIndicator()
+        !state.searched && !state.error ->
+            TextButton(onClick = refresh) { Text(stringResource(R.string.alt_search)) }
         state.error ->
             Text(
                 stringResource(R.string.alt_failed),
@@ -211,8 +282,13 @@ private fun DiscoveryStatus(state: AlternativesState, refresh: () -> Unit) {
                 stringResource(R.string.alt_no_sources),
                 style = MaterialTheme.typography.bodySmall,
             )
-        !state.searched ->
-            TextButton(onClick = refresh) { Text(stringResource(R.string.alt_search)) }
+
+        !state.settings.showAlternatives ->
+            if (state.parts.isEmpty())
+                Text(
+                    stringResource(R.string.alt_no_parts),
+                    style = MaterialTheme.typography.bodySmall,
+                )
         state.results.isEmpty() ->
             Text(
                 stringResource(

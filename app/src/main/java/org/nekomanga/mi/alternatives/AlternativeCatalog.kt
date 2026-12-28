@@ -74,6 +74,8 @@ internal data class Candidate(
     val stale: Boolean = false,
     val discovered: Long = System.currentTimeMillis(),
     val metadata: MatchMetadata = MatchMetadata(listOf(title)),
+    val part: SeriesPart? = null,
+    val matchedAlias: String? = null,
 ) {
     val key
         get() = "$source\n$url"
@@ -162,16 +164,27 @@ internal class AlternativeCatalog(
         )
     }
 
+    fun seriesEnabled(key: DiscoveryKey) = key.settings.partsFor(info, key.ownerProvider)
+
     suspend fun search(
         key: DiscoveryKey,
+        extraAlias: String? = null,
         publish: (List<Candidate>) -> Unit = {},
     ): CatalogMatches {
-        val original = key.metadata
+        val original = key.metadata.withAlias(extraAlias)
+        val series = if (seriesEnabled(key)) SeriesIndex(original) else null
+        val queries =
+            extraAlias?.let { listOf(it) }
+                ?: original.searchPlan(
+                    key.settings.queryLanguages(info, key.ownerProvider),
+                    series != null,
+                )
+        val parts = linkedMapOf<String, Candidate>()
         val matches = mutableMapOf<String, Candidate>()
         val budget = Budget()
         val complete =
             attempt({ cause -> ExtensionFailures.record(info.key, cause) }) {
-                for (query in original.queries(info.languages)) {
+                for (query in queries) {
                     var response = emptyMap<String, MangaDataDto>()
                     val items =
                         request(budget) {
@@ -218,8 +231,24 @@ internal class AlternativeCatalog(
                             (response[MdUtil.getMangaUUID(item.url)]?.discoveryMetadata(item.title)
                                     ?: item.matchMetadata(extension == null))
                                 .withFallback(known[item.url])
-                        val score = score(key, item.url, metadata)
-                        if (score < 75 || score <= (matches[item.url]?.score ?: 0)) continue
+                        val score = score(key.copy(metadata = original), item.url, metadata)
+                        if (score < 75) {
+                            if (series != null && item.url !in matches && parts.size < 32) {
+                                val part = series.classify(metadata, key.settings) ?: continue
+                                parts[item.url] =
+                                    Candidate(
+                                        info.key,
+                                        item.url,
+                                        item.title,
+                                        item.thumbnail_url.orEmpty(),
+                                        0,
+                                        part = part,
+                                    )
+                            }
+                            continue
+                        }
+                        if (score <= (matches[item.url]?.score ?: 0)) continue
+                        parts.remove(item.url)
                         matches[item.url] =
                             Candidate(
                                 info.key,
@@ -228,16 +257,38 @@ internal class AlternativeCatalog(
                                 item.thumbnail_url.orEmpty(),
                                 score,
                                 metadata = metadata,
+                                matchedAlias = extraAlias,
                             )
                     }
-                    if (matches.values.any { it.score >= 90 }) break
-                    if (matches.isNotEmpty())
-                        publish(matches.values.sortedByDescending { it.score }.take(4))
+                    if (matches.isNotEmpty() || parts.isNotEmpty())
+                        publish(
+                            matches.values.sortedByDescending { it.score }.take(4) + parts.values,
+                        )
+                    if (
+                        matches.values.any { it.score >= 90 } &&
+                            (series == null ||
+                                parts.isNotEmpty() ||
+                                queries.getOrNull(1) != installment(queries.first())?.stem ||
+                                query != queries.first())
+                    )
+                        break
                 }
                 true
             }
         val ranked = matches.values.sortedByDescending { it.score }
-        return CatalogMatches(if (complete == true) ranked.take(4) else ranked, complete == true)
+        val results =
+            (if (key.settings.alternativesFor(info)) ranked.take(4) else emptyList()) + parts.values
+        if (extension == null && series != null && complete == true && !CatalogRuntime.saving) {
+            val id =
+                if (key.ownerProvider == DEX) MdUtil.getMangaUUID(key.url)
+                else ranked.uniqueDexMatch()?.identifiers?.get("md")
+            if (!id.isNullOrBlank()) {
+                val seen = results.mapTo(hashSetOf()) { MdUtil.getMangaUUID(it.url) }
+                val related = request(budget) { series.dexSeries(id, key, seen) }
+                return CatalogMatches(results + related.orEmpty(), related != null)
+            }
+        }
+        return CatalogMatches(results, complete == true)
     }
 
     private fun Candidate.model() =
@@ -258,7 +309,7 @@ internal class AlternativeCatalog(
         return item.copy(
             score =
                 score(
-                    key,
+                    key.copy(metadata = key.metadata.withAlias(item.matchedAlias)),
                     item.url,
                     details.matchMetadata(extension == null).withFallback(item.metadata),
                 ),
@@ -277,7 +328,12 @@ internal class AlternativeCatalog(
                         error("MangaDex")
                     }
                 details = pair.sManga
-                releases = pair.sChapters.releases(info.languages, dex = true)
+                releases =
+                    pair.sChapters.releases(
+                        if (key.settings.languages.isEmpty()) info.languages
+                        else info.languages.intersect(key.settings.languages),
+                        dex = true,
+                    )
             } else {
                 val update = extension.source.getMangaUpdate(model, emptyList(), true, true)
                 details = attempt { update.manga() }
@@ -288,7 +344,11 @@ internal class AlternativeCatalog(
                 else {
                     val metadata =
                         details.matchMetadata(extension == null).withFallback(item.metadata)
-                    score(key, item.url, metadata)
+                    score(
+                        key.copy(metadata = key.metadata.withAlias(item.matchedAlias)),
+                        item.url,
+                        metadata,
+                    )
                 }
             item.copy(
                 score = score,
@@ -324,7 +384,6 @@ internal class AlternativeCatalog(
 internal fun catalogs(
     context: Context,
     installed: List<BrowseSource>,
-    languages: Set<String>,
     preferences: MangaDexPreferences,
 ): List<AlternativeCatalog> {
     val ratings = preferences.visibleContentRatings().get()
@@ -357,16 +416,6 @@ internal fun catalogs(
             add(AlternativeCatalog(context, info, entry, ratings))
         }
     }
-        .map { catalog ->
-            if (languages.isEmpty() || catalog.extension != null) catalog
-            else
-                AlternativeCatalog(
-                    context,
-                    catalog.info.copy(languages = dexLanguages.intersect(languages)),
-                    null,
-                    ratings,
-                )
-        }
 }
 
 // A saved migration target must still belong to the same installed, trusted provider.

@@ -84,6 +84,7 @@ import org.nekomanga.data.extensions.SourceOptions
 import org.nekomanga.domain.chapter.ChapterItem
 import org.nekomanga.domain.chapter.ChapterMarkActions
 import org.nekomanga.domain.snackbar.SnackbarColor
+import org.nekomanga.mi.alternatives.DiscoverySlot
 import org.nekomanga.mi.alternatives.alternativeSources
 import org.nekomanga.mi.alternatives.alternativeSourcesEnabled
 import org.nekomanga.mi.linking.LinkControls
@@ -215,6 +216,10 @@ fun MangaScreen(
                     id,
                     screenState.manga.dynamicCovers,
                     screenState.manga.inLibrary,
+                    waitingForDetails =
+                        screenState.general.firstLoad ||
+                            (screenState.general.isRefreshing &&
+                                screenState.manga.currentDescription.isBlank()),
                     open = { onNavigate(Screens.Manga(it)) },
                     migrate = { target, provider -> destination = target to provider },
                 )
@@ -500,7 +505,7 @@ private fun MangaScreenWrapper(
     themeColorState: ThemeColorState,
     bookmarks: () -> Unit,
     migrate: () -> Unit,
-    alternatives: @Composable () -> Unit,
+    alternatives: @Composable (DiscoverySlot) -> Unit,
     customSources: () -> Unit,
     linkedCount: Int,
     linkedSources: (@Composable () -> Unit)?,
@@ -713,14 +718,14 @@ private fun MangaScreenWrapper(
                     descriptionActions = descriptionActions,
                     informationActions = informationActions,
                     onQuickReadClick = chapterActions.openNext,
-                    belowTags = alternatives,
+                    belowTags = { alternatives(DiscoverySlot.Tags) },
                 )
-                if (
-                    isInitialized &&
-                        !screenState.general.isSearching &&
-                        headerState.manga.currentDescription.isBlank()
-                ) {
-                    alternatives()
+                if (isInitialized && !screenState.general.isSearching) {
+                    alternatives(
+                        if (headerState.manga.currentDescription.isBlank())
+                            DiscoverySlot.NoDescription
+                        else DiscoverySlot.Chapters,
+                    )
                 }
             },
         ) {

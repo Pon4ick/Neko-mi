@@ -1,6 +1,7 @@
 package org.nekomanga.mi.alternatives
 
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.source.model.MangaTag
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.utils.MdUtil
@@ -14,7 +15,46 @@ internal data class AlternativeSettings(
     val automatic: Boolean = true,
     val languages: Set<String> = emptySet(),
     val sources: Set<String> = emptySet(),
-)
+    val series: Boolean = true,
+    val relations: Set<Relation> = defaultRelations,
+    val allSeriesSources: Boolean = true,
+    val dexAliases: Boolean = true,
+    val showAlternatives: Boolean = true,
+    val seriesAutomatic: Boolean = automatic,
+    val seriesLanguages: Set<String> = languages,
+    val seriesSources: Set<String> = sources,
+) {
+    val autoSearch
+        get() = (showAlternatives && automatic) || (series && seriesAutomatic)
+
+    fun searchScope(force: Boolean) =
+        if (force || !autoSearch) this
+        else
+            copy(
+                showAlternatives = showAlternatives && automatic,
+                series = series && seriesAutomatic,
+            )
+
+    fun alternativesFor(info: AlternativeSource) =
+        showAlternatives && info.selected(sources, languages)
+
+    fun partsFor(info: AlternativeSource, owner: String?) =
+        series &&
+            (allSeriesSources || owner == info.key) &&
+            info.selected(seriesSources, seriesLanguages)
+
+    fun queryLanguages(info: AlternativeSource, owner: String?): Set<String> {
+        val alternatives = alternativesFor(info)
+        val parts = partsFor(info, owner)
+        return info.languages.filterTo(linkedSetOf()) { code ->
+            (alternatives && (languages.isEmpty() || code in languages)) ||
+                (parts && (seriesLanguages.isEmpty() || code in seriesLanguages))
+        }
+    }
+
+    private fun AlternativeSource.selected(keys: Set<String>, codes: Set<String>) =
+        (keys.isEmpty() || key in keys) && (codes.isEmpty() || languages.any { it in codes })
+}
 
 internal data class AlternativeSource(
     val key: String,
@@ -43,6 +83,7 @@ internal data class Alternative(
     val stale: Boolean = false,
     val confirmedLanguages: Set<String> = emptySet(),
     val sameProvider: Boolean = false,
+    val part: SeriesPart? = null,
 ) {
     val confident
         get() = score >= 90
@@ -54,13 +95,14 @@ internal data class AlternativesState(
     val currentName: String = "",
     val current: ChapterSummary? = null,
     val results: List<Alternative> = emptyList(),
+    val parts: List<Alternative> = emptyList(),
     val loading: Boolean = true,
     val searched: Boolean = false,
     val done: Int = 0,
     val total: Int = 0,
     val failed: Int = 0,
     val error: Boolean = false,
-    val enriching: Boolean = false,
+    val manualRefresh: Boolean = false,
 ) {
     val searching: Boolean
         get() = loading && total > 0 && done < total
@@ -71,6 +113,7 @@ internal fun SManga.matchMetadata(dex: Boolean = false): MatchMetadata {
     val host = this as? Manga
     fun field(key: String) = (host?.memo?.get(key) as? JsonPrimitive)?.content
     val formats = setOf("manga", "manhwa", "manhua", "novel", "light novel", "web novel")
+    val tags = genre?.split(',')?.map { it.trim().lowercase() }.orEmpty()
     return MatchMetadata(
         titles =
             (listOf(title) +
@@ -83,9 +126,8 @@ internal fun SManga.matchMetadata(dex: Boolean = false): MatchMetadata {
         artists = artist,
         year = (field("year") ?: field("publicationYear"))?.toIntOrNull(),
         language = host?.lang_flag ?: field("originalLanguage"),
-        format =
-            field("format")
-                ?: genre?.split(',')?.map { it.trim().lowercase() }?.firstOrNull { it in formats },
+        format = field("format") ?: tags.firstOrNull { it in formats },
+        fullColor = MangaTag.FULL_COLOR.prettyPrint.lowercase() in tags,
         identifiers =
             buildMap {
                 host?.trackers?.forEach { (tracker, value) -> put(tracker.name, value) }
@@ -110,7 +152,7 @@ internal fun MatchMetadata.queries(languages: Set<String>): List<String> {
         }
     val usable = titles.filter { it.isNotBlank() && it.length <= 256 }
     val preferred = usable.drop(1).sortedByDescending { script(it) in languages }
-    val ordered = usable.take(1) + preferred
+    val ordered = (usable.take(1) + preferred).sortedByDescending { script(it) in languages }
     return (ordered.distinctBy(::script) + ordered).distinct().take(3)
 }
 

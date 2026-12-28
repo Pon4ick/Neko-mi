@@ -53,8 +53,8 @@ android {
         minSdk = AndroidConfig.minSdkVersion
         targetSdk = AndroidConfig.targetSdkVersion
         applicationId = "org.nekomanga.nekomi"
-        versionCode = 380904
-        versionName = "3.8.9.4"
+        versionCode = 380905
+        versionName = "3.8.9.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
 

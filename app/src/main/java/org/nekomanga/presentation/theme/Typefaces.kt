@@ -22,81 +22,83 @@ object Typefaces {
             Font(R.font.mplus_rounded1c_regular, FontWeight.Normal),
         )
 
-    val appTypography =
+    val appTypography = typographyFor(mplusRounded)
+
+    fun typographyFor(family: FontFamily) =
         Typography(
             displayLarge =
                 defaultTypography.displayLarge.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             displayMedium =
                 defaultTypography.displayMedium.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             displaySmall =
                 defaultTypography.displaySmall.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             headlineLarge =
                 defaultTypography.headlineLarge.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             headlineMedium =
                 defaultTypography.headlineMedium.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             headlineSmall =
                 defaultTypography.headlineSmall.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             titleLarge =
                 defaultTypography.titleLarge.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             titleMedium =
                 defaultTypography.titleMedium.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             titleSmall =
                 defaultTypography.titleSmall.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             bodyLarge =
                 defaultTypography.bodyLarge.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             bodyMedium =
                 defaultTypography.bodyMedium.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             bodySmall =
                 defaultTypography.bodySmall.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             labelLarge =
                 defaultTypography.labelLarge.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             labelMedium =
                 defaultTypography.labelMedium.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
             labelSmall =
                 defaultTypography.labelSmall.copy(
-                    fontFamily = mplusRounded,
+                    fontFamily = family,
                     letterSpacing = LETTER_SPACING.sp,
                 ),
         )

@@ -32,6 +32,15 @@ internal data class DiscoveryKey(
     fun alternatives(items: List<Candidate>) = items.filterNot { isCurrent(it.source, it.url) }
 }
 
+// Keep already checked cards visible during refresh, but don't flash a provisional match
+// while its initial detail check can still reject it.
+internal fun Candidate.readyForDisplay(discovering: Boolean, comparing: Set<String>): Boolean {
+    if (part != null) return false
+    if (stale || checked != 0L) return true
+    if (key in comparing) return false
+    return !discovering || (score < 90 && title.count(Char::isLetterOrDigit) > 4)
+}
+
 internal data class DiscoveryPage(
     val items: List<Candidate>,
     val done: Int,
@@ -128,7 +137,7 @@ internal class DiscoveryCache(private val capacity: Int = 48) {
 internal fun List<Candidate>.replace(previous: Candidate, next: Candidate) = map {
     if (it == previous) next else it
 }
-    .filter { it.score >= 75 }
+    .filter { it.part != null || it.score >= 75 }
 
 // Keep the first published position. Only a final answer can remove earlier rows for a source.
 internal fun List<Candidate>.appendResults(

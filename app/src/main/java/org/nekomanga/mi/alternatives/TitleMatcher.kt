@@ -11,6 +11,7 @@ internal data class MatchMetadata(
     val language: String? = null,
     val format: String? = null,
     val identifiers: Map<String, String> = emptyMap(),
+    val fullColor: Boolean = false,
 )
 
 internal object TitleMatcher {
@@ -18,10 +19,14 @@ internal object TitleMatcher {
     private val numbers = Regex("\\p{Nd}+|\\b(?:ii|iii|iv|vi|vii|viii|ix)\\b")
     private val variants =
         Regex(
-            "\\b(?:spin ?off|side stor(?:y|ies)|gaiden|sequel|prequel|novel|one ?shot|" +
+            "(?<!\\S)(?:spin ?off|side stor(?:y|ies)|gaiden|sequel|prequel|novel|one ?shot|" +
                 "anthology|remake|reboot|season|part|zero|origins|returns|extra|special|" +
-                "спин офф|гайден|новелла|ранобэ|сезон|часть|продолжение|приквел)\\b",
+                "спин офф|гайден|побочная история|новелла|ранобэ|сезон|часть|продолжение|приквел)(?!\\S)",
         )
+
+    fun hasMarkers(label: String) =
+        numbers.containsMatchIn(label) || variants.containsMatchIn(label)
+
     private val creators = Regex("[,;/&\\n]+")
     private val uuid = Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
     private val cyrillic =
@@ -51,7 +56,18 @@ internal object TitleMatcher {
         if (left.isEmpty() || right.isEmpty()) return 0
         // A shared series alias must not hide a different installment.
         if (left.first().markers != right.first().markers) return 0
-        if (hasExtraWords(left.first(), right.first())) return 0
+        // Localized subtitles and edition suffixes can differ for the same numbered part.
+        val target = right.first()
+        val numberedMatch =
+            if ("part" in target.markers || "season" in target.markers) {
+                val part = installment(target.text)
+                part?.number != null &&
+                    part.key.length >= 8 &&
+                    left.take(32).any {
+                        it.markers == target.markers && installment(it.text)?.key == part.key
+                    }
+            } else false
+        if (!numberedMatch && hasExtraWords(left.first(), target)) return 0
         // MangaDex can return dozens of localized names. Scan them all for exact matches,
         // but bound the expensive fuzzy comparison matrix.
         val indexed = left.associateBy { it.compact }
@@ -60,6 +76,7 @@ internal object TitleMatcher {
         // primary title to participate, including localized aliases beyond the fuzzy window.
         val primary =
             maxOf(
+                if (numberedMatch) 78 else 0,
                 left.maxOf { similarity(it, right.first()) },
                 right.maxOf { similarity(left.first(), it) },
             )
@@ -185,8 +202,22 @@ internal object TitleMatcher {
 
     private fun normalize(value: String?): String {
         if (value.isNullOrEmpty() || value.length > 512) return ""
-        val text = Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase()
-        return separators.replace(text, " ").trim()
+        val text =
+            Normalizer.normalize(value, Normalizer.Form.NFKC)
+                .lowercase()
+                .replace('ё', 'е')
+                .replace('ō', 'o')
+                .replace('ū', 'u')
+                .replace('ā', 'a')
+                .replace('ī', 'i')
+                .replace('ē', 'e')
+        return separators.replace(text, " ").trim().split(' ').joinToString(" ") {
+            when (it) {
+                "часть" -> "part"
+                "сезон" -> "season"
+                else -> it
+            }
+        }
     }
 
     private fun transliterate(text: String) = buildString {
@@ -218,7 +249,7 @@ internal object TitleMatcher {
         metadata.titles
             .asSequence()
             .take(256)
-            .map(::normalize)
+            .map { normalize(workTitle(it)) }
             .filter { it.length in 1..256 }
             .distinct()
             .map(::Title)

@@ -21,6 +21,8 @@ import org.nekomanga.R
 import org.nekomanga.data.extensions.ExtensionUpdateWorker
 import org.nekomanga.data.extensions.MiOptions
 import org.nekomanga.domain.reader.ReaderPreferences
+import org.nekomanga.mi.alternatives.AlternativePreferences
+import org.nekomanga.mi.appearance.interfaceFontPreference
 import org.nekomanga.mi.health.HealthWorker
 import org.nekomanga.presentation.components.dialog.ConfirmationDialog
 import org.nekomanga.presentation.extensions.collectAsStateWithLifecycle
@@ -73,6 +75,8 @@ internal class NekoMiSettingsScreen(
                         tool = null
                     },
                 )
+            else if (id == R.string.alt_title || id == R.string.alt_parts)
+                AlternativePreferences(parts = id == R.string.alt_parts) { tool = null }
             else SourceTools(id) { tool = null }
         }
         @Composable
@@ -133,6 +137,7 @@ internal class NekoMiSettingsScreen(
         @Composable
         fun group(id: Int, vararg items: PreferenceItem<out Any>) =
             Preference.PreferenceGroup(stringResource(id), preferenceItems = items.toList())
+
         return with(options) {
             when (section) {
                 MiSection.Sources ->
@@ -187,6 +192,15 @@ internal class NekoMiSettingsScreen(
                 }
                 MiSection.Appearance ->
                     listOf(
+                        group(
+                            R.string.general,
+                            interfaceFontPreference(),
+                        ),
+                        group(
+                            R.string.alt_settings,
+                            action(R.string.alt_title),
+                            action(R.string.alt_parts),
+                        ),
                         group(
                             R.string.mi_source_badges,
                             toggle(
@@ -327,11 +341,15 @@ internal class NekoMiSettingsScreen(
                     )
                 MiSection.Appearance ->
                     listOf(
+                        R.string.mi_interface_font,
                         R.string.mi_library_source_badges,
                         R.string.mi_browse_source_badges,
                         R.string.mi_badge_language,
                         R.string.mi_hide_single,
                         R.string.mi_hide_dex,
+                        R.string.alt_title,
+                        R.string.alt_parts,
+                        R.string.alt_types,
                         R.string.mi_badge_position,
                         R.string.mi_badge_size,
                     )

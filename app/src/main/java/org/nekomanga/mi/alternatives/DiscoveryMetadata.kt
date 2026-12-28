@@ -1,6 +1,7 @@
 package org.nekomanga.mi.alternatives
 
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.source.model.MangaTag
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.models.dto.MangaDataDto
 import eu.kanade.tachiyomi.source.online.utils.MdUtil
@@ -34,7 +35,13 @@ internal fun SManga.extensionAliases(): List<String> = buildList {
             addAll(host.memo[field].strings())
         }
     }
-    for (match in aliasLine.findAll(description.orEmpty().take(4096)).take(4)) {
+    val header = description.orEmpty().take(4096)
+    // Some extensions put a localized title on its own line just before the star rating.
+    val beforeRating = header.substringBefore("★", "").trim()
+    if (beforeRating.length in 2..180 && '\n' !in beforeRating && header.contains("★★")) {
+        add(beforeRating)
+    }
+    for (match in aliasLine.findAll(header).take(4)) {
         addAll(match.groupValues[1].split(';', '|', '／', '、', '/'))
     }
 }
@@ -60,6 +67,7 @@ internal fun MangaDataDto.discoveryMetadata(primary: String): MatchMetadata {
         artists = creators(MdConstants.Types.artist),
         year = attributes.year,
         language = attributes.originalLanguage,
+        fullColor = attributes.tags.any { it.id == MangaTag.FULL_COLOR.uuid },
         identifiers =
             buildMap {
                 put("md", id)
@@ -82,6 +90,7 @@ internal fun MatchMetadata.withFallback(other: MatchMetadata?): MatchMetadata {
         year = year ?: other.year,
         language = language ?: other.language,
         format = format ?: other.format,
+        fullColor = fullColor || other.fullColor,
         identifiers = other.identifiers + identifiers,
     )
 }

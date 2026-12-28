@@ -67,16 +67,18 @@ internal fun DownloadUnreadBadge(
 }
 
 @Composable
-private fun SoloBadge(
+internal fun SoloBadge(
     outline: Boolean,
     offset: Dp,
     backgroundColor: Color,
     count: String,
     countColor: Color,
+    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier =
-            Modifier.offset(x = offset, y = offset)
+            modifier
+                .offset(x = offset, y = offset)
                 .background(backgroundColor, singleBadgeShape)
                 .conditional(outline) {
                     this.border(
@@ -89,6 +91,8 @@ private fun SoloBadge(
         Text(
             modifier = Modifier.padding(vertical = NekoSize.tiny, horizontal = NekoSize.small),
             text = count,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = LocalBrowseBadges.current.textStyle(counter = true).copy(color = countColor),
         )
     }

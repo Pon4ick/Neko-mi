@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
-import org.nekomanga.presentation.theme.Typefaces.appTypography
+import org.nekomanga.mi.appearance.interfaceTypography
 import org.nekomanga.presentation.theme.colorschemes.BlueColorScheme
 import org.nekomanga.presentation.theme.colorschemes.BrownColorScheme
 import org.nekomanga.presentation.theme.colorschemes.GreenColorScheme
@@ -36,7 +36,7 @@ fun NekoTheme(colorScheme: ColorScheme? = null, content: @Composable () -> Unit)
     MaterialExpressiveTheme(
         colorScheme = finalColorScheme,
         motionScheme = MotionScheme.expressive(),
-        typography = appTypography,
+        typography = interfaceTypography(),
         content = content,
     )
 }

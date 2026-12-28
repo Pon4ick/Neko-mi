@@ -2,6 +2,7 @@ package org.nekomanga.mi.alternatives
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -26,17 +27,30 @@ import kotlinx.coroutines.withContext
 import org.nekomanga.R
 import org.nekomanga.mi.health.Status
 import org.nekomanga.presentation.components.MangaCover
+import org.nekomanga.presentation.components.SoloBadge
 import org.nekomanga.presentation.theme.Size
 
 private val cardWidth = Size.squareCoverLarge + Size.large
 
 @Composable
-internal fun PendingAlternative(modifier: Modifier) {
-    Box(
-        modifier.width(cardWidth).aspectRatio(MangaCover.Book.ratio),
-        contentAlignment = Alignment.Center,
+internal fun AlternativePlaceholder() {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.width(cardWidth).padding(bottom = Size.smedium),
+        verticalArrangement = Arrangement.spacedBy(Size.small),
     ) {
-        ContainedLoadingIndicator()
+        Spacer(
+            Modifier.fillMaxWidth()
+                .padding(start = Size.extraTiny, top = Size.extraTiny)
+                .aspectRatio(MangaCover.Book.ratio)
+                .background(colors.surfaceContainerHighest, MaterialTheme.shapes.medium),
+        )
+        val line =
+            Modifier.height(Size.smedium)
+                .background(colors.surfaceVariant, MaterialTheme.shapes.small)
+        Spacer(line.fillMaxWidth(.65f))
+        Spacer(line.fillMaxWidth())
+        Spacer(line.fillMaxWidth(.8f))
     }
 }
 
@@ -51,39 +65,51 @@ internal fun CompactAlternative(
         modifier
             .width(cardWidth)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClickLabel = stringResource(R.string.alt_open), onClick = open),
+            .clickable(onClickLabel = stringResource(R.string.alt_open), onClick = open)
+            .padding(bottom = Size.smedium),
         verticalArrangement = Arrangement.spacedBy(Size.tiny),
     ) {
         Box {
-            MangaCover.Book(Modifier.fillMaxWidth(), artwork = item.artwork, dynamicCover = dynamic)
+            MangaCover.Book(
+                Modifier.fillMaxWidth().padding(start = Size.extraTiny, top = Size.extraTiny),
+                artwork = item.artwork,
+                dynamicCover = dynamic,
+            )
             Row(
-                Modifier.fillMaxWidth().padding(Size.tiny),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Size.tiny),
             ) {
-                Surface(
-                    Modifier.weight(1f, fill = false),
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Text(
-                        item.languageLabel(),
-                        Modifier.padding(horizontal = Size.tiny),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                SoloBadge(
+                    outline = true,
+                    offset = Size.none,
+                    backgroundColor = MaterialTheme.colorScheme.primary,
+                    count = item.languageLabel(),
+                    countColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 Ahead(item.chapters?.ahead ?: 0)
             }
+        }
+        item.part?.let { part ->
+            val label =
+                if (part.number != null) stringResource(R.string.alt_part, part.number)
+                else stringResource(part.relation.label)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
         SourceLine(item, compact = true)
         Text(
             item.title,
-            maxLines = 1,
+            maxLines = if (item.part != null) 3 else 1,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall,
         )
-        Confidence(item)
+        if (item.part == null) Confidence(item)
+        else if (item.stale)
+            Text(stringResource(R.string.alt_stale), style = MaterialTheme.typography.labelSmall)
         item.chapters?.let { ChapterDetails(it, compact = true) }
     }
 }

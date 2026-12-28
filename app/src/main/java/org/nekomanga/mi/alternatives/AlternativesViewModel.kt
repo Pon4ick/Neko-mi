@@ -3,13 +3,13 @@ package org.nekomanga.mi.alternatives
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.kanade.tachiyomi.source.model.isMergedChapter
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,20 +54,15 @@ private data class Owner(
     val dex: Boolean,
 )
 
-private fun Context.options() = getSharedPreferences("mi_alternatives", Context.MODE_PRIVATE)
+internal fun Context.discoveryOptions() =
+    getSharedPreferences("mi_alternatives", Context.MODE_PRIVATE)
 
 private fun Context.observeOptions() = callbackFlow {
-    val options = options()
+    val options = discoveryOptions()
     val sources = getSharedPreferences("extension_sources", Context.MODE_PRIVATE)
     val trust = getSharedPreferences("extension_trust", Context.MODE_PRIVATE)
     fun emitOptions() {
-        trySend(
-            AlternativeSettings(
-                options.getBoolean("automatic", true),
-                options.getStringSet("languages", null).orEmpty().toSet(),
-                options.getStringSet("sources", null).orEmpty().toSet(),
-            ),
-        )
+        trySend(options.discoverySettings())
     }
     val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (prefs !== sources || key == "disabled" || key == null) emitOptions()
@@ -91,7 +86,11 @@ private fun Reading?.priority() =
         else -> 2
     }
 
-private data class Progress(val loading: Boolean = true, val comparing: Set<String> = emptySet())
+private data class Progress(
+    val loading: Boolean = true,
+    val comparing: Set<String> = emptySet(),
+    val initial: Set<String> = emptySet(),
+)
 
 private class Session(
     val scope: CoroutineScope,
@@ -102,55 +101,93 @@ private class Session(
     val progress = MutableStateFlow(Progress())
 
     suspend fun discover(force: Boolean, readings: Map<String, Reading>) {
-        val fresh =
-            cache.serialized(key) {
-                val hit = if (force) null else cache.read(key)
-                if (hit != null) {
-                    page.value = hit
-                    false
-                } else {
-                    val fallback = cache.fallback(key).groupBy { it.source }
-                    val ordered =
-                        catalogs.values.sortedWith(
-                            compareBy<AlternativeCatalog> {
-                                    readings.recent(it.info.key).priority()
-                                }
-                                .thenBy { readings.recent(it.info.key)?.ms ?: Long.MAX_VALUE },
-                        )
-                    coroutineScope {
-                        for (catalog in ordered) launch {
-                            val found = slots.withPermit {
-                                catalog.search(key) { partial ->
-                                    page.update { old ->
-                                        old.copy(
-                                            items =
-                                                old.items.appendResults(
-                                                    partial,
-                                                    rejected = old.rejected,
-                                                ),
-                                        )
-                                    }
-                                }
+        cache.serialized(key) {
+            val hit = if (force) null else cache.read(key)
+            if (hit != null) {
+                page.value = hit
+            } else {
+                val fallback = cache.fallback(key).groupBy { it.source }
+                val ordered =
+                    catalogs.values.sortedWith(
+                        compareBy<AlternativeCatalog> {
+                                readings.recent(it.info.key).priority()
                             }
-                            val rows = found.merge(fallback[catalog.info.key].orEmpty())
-                            page.update { old ->
-                                DiscoveryPage(
-                                    old.items.appendResults(rows, catalog.info.key, old.rejected),
-                                    old.done + 1,
-                                    old.failed + if (found.complete) 0 else 1,
-                                    rejected = old.rejected,
-                                )
+                            .thenBy { readings.recent(it.info.key)?.ms ?: Long.MAX_VALUE },
+                    )
+                coroutineScope {
+                    val dexAliases =
+                        if (
+                            key.settings.showAlternatives &&
+                                key.settings.dexAliases &&
+                                key.ownerProvider != DEX &&
+                                DEX in catalogs &&
+                                !CatalogRuntime.saving
+                        )
+                            CompletableDeferred<MatchMetadata?>()
+                        else null
+                    for (catalog in ordered.sortedByDescending { it.info.key == DEX }) launch {
+                        var found = slots.withPermit {
+                            catalog.search(key) { partial ->
+                                page.update { old ->
+                                    old.copy(
+                                        items =
+                                            old.items.appendResults(
+                                                partial.filter { it.part != null },
+                                                rejected = old.rejected,
+                                            ),
+                                    )
+                                }
                             }
                         }
+                        if (catalog.info.key == DEX)
+                            dexAliases?.complete(found.items.uniqueDexMatch())
+                        else if (
+                            dexAliases != null &&
+                                key.settings.alternativesFor(catalog.info) &&
+                                found.complete &&
+                                found.items.none { it.part == null } &&
+                                catalog.info.key != key.ownerProvider
+                        ) {
+                            val previous =
+                                key.metadata.searchPlan(
+                                    catalog.info.languages,
+                                    catalog.seriesEnabled(key),
+                                )
+                            if (previous.size < 3) {
+                                val alias =
+                                    dexAliases.await()?.retryAlias(previous, catalog.info.languages)
+                                if (alias != null) {
+                                    val extra = slots.withPermit { catalog.search(key, alias) }
+                                    found =
+                                        CatalogMatches(
+                                            found.items.appendResults(extra.items),
+                                            extra.complete,
+                                        )
+                                }
+                            }
+                        }
+                        val rows = found.merge(fallback[catalog.info.key].orEmpty())
+                        page.update { old ->
+                            DiscoveryPage(
+                                old.items.appendResults(rows, catalog.info.key, old.rejected),
+                                old.done + 1,
+                                old.failed + if (found.complete) 0 else 1,
+                                rejected = old.rejected,
+                            )
+                        }
                     }
-                    currentCoroutineContext().ensureActive()
-                    if (alternativeSourcesPreference.get()) {
-                        synchronized(this@Session) { cache.write(key, page.value) }
-                    }
-                    true
+                }
+                currentCoroutineContext().ensureActive()
+                if (key.settings.showAlternatives && !CatalogRuntime.saving) enrichShortTitles()
+                if (alternativeSourcesPreference.get()) {
+                    synchronized(this@Session) { cache.write(key, page.value) }
                 }
             }
-        if (fresh && !CatalogRuntime.saving) enrichShortTitles()
+        }
+        if (!key.settings.showAlternatives) {
+            progress.update { it.copy(loading = false) }
+            return
+        }
         if (!CatalogRuntime.saving)
             page.value.items
                 .filter { !it.stale && it.score >= 90 }
@@ -173,7 +210,10 @@ private class Session(
         val short =
             page.value.items
                 .filter {
-                    !it.stale && it.score < 90 && it.title.count(Char::isLetterOrDigit) in 1..4
+                    it.part == null &&
+                        !it.stale &&
+                        it.score < 90 &&
+                        it.title.count(Char::isLetterOrDigit) in 1..4
                 }
                 .sortedByDescending { it.score }
                 .distinctBy { it.source }
@@ -189,7 +229,7 @@ private class Session(
     }
 
     fun compare(id: String, force: Boolean) {
-        val item = page.value.items.firstOrNull { it.key == id } ?: return
+        val item = page.value.items.firstOrNull { it.key == id && it.part == null } ?: return
         val ttl = if (item.failed) 5L else 180L
         if (
             !force &&
@@ -197,7 +237,12 @@ private class Session(
                 System.nanoTime() - item.checked in 0 until TimeUnit.MINUTES.toNanos(ttl)
         )
             return
-        val previous = progress.getAndUpdate { it.copy(comparing = it.comparing + id) }
+        val previous = progress.getAndUpdate {
+            it.copy(
+                comparing = it.comparing + id,
+                initial = if (force) it.initial else it.initial + id,
+            )
+        }
         if (id in previous.comparing) return
         scope.launch {
             try {
@@ -210,7 +255,9 @@ private class Session(
                 currentCoroutineContext().ensureActive()
                 reviewed(item, updated)
             } finally {
-                progress.update { it.copy(comparing = it.comparing - id) }
+                progress.update {
+                    it.copy(comparing = it.comparing - id, initial = it.initial - id)
+                }
             }
         }
     }
@@ -275,6 +322,11 @@ internal class AlternativesViewModel(
             }
             .flatMapLatest { (title, settings, force) ->
                 channelFlow {
+                    if (!settings.showAlternatives && !settings.series) {
+                        send(AlternativesState(settings = settings, loading = false))
+                        return@channelFlow
+                    }
+                    val scopeSettings = settings.searchScope(force)
                     if (title == null || title.metadata.titles.isEmpty()) {
                         send(AlternativesState(settings = settings, loading = false, error = true))
                         return@channelFlow
@@ -284,28 +336,26 @@ internal class AlternativesViewModel(
                             AlternativesState(
                                 settings = settings,
                                 currentName = title.name,
-                                loading = settings.automatic,
                             ),
                         )
                     delay(if (force) 0 else 250)
                     if (!alternativeSourcesPreference.get()) return@channelFlow
                     val installed = app.activeCatalogs(emptyList())
-                    val available = catalogs(app, installed, emptySet(), dex)
+                    val available = catalogs(app, installed, dex)
                     val all = available.map { it.info }
                     val ownerProvider =
                         if (title.dex) DEX
                         else
                             Injekt.get<AppDatabase>().sourceBindings().find(title.source)?.sourceKey
                     val eligible =
-                        catalogs(app, installed, settings.languages, dex)
+                        available
                             .filter { catalog ->
                                 val info = catalog.info
                                 // A matching numeric ID alone does not authorize another signer.
-                                (catalog.extension?.source?.id != title.source ||
-                                    info.key == ownerProvider) &&
-                                    (settings.sources.isEmpty() || info.key in settings.sources) &&
-                                    (settings.languages.isEmpty() ||
-                                        info.languages.any { it in settings.languages })
+                                (scopeSettings.alternativesFor(info) ||
+                                    scopeSettings.partsFor(info, ownerProvider)) &&
+                                    (catalog.extension?.source?.id != title.source ||
+                                        info.key == ownerProvider)
                             }
                             .associateBy { it.info.key }
                     val base =
@@ -327,7 +377,7 @@ internal class AlternativesViewModel(
                             title.url,
                             title.metadata,
                             available.mapNotNull { it.extension?.cacheSession }.toSet(),
-                            settings,
+                            scopeSettings,
                             dex.enabledChapterLanguages().get(),
                             dex.visibleContentRatings().get(),
                             eligible.keys.toSet(),
@@ -336,7 +386,7 @@ internal class AlternativesViewModel(
                     val active = Session(this, key, eligible)
                     if (force)
                         active.page.value = DiscoveryPage(cache.read(key)?.items.orEmpty(), 0, 0)
-                    if (!force && !settings.automatic) {
+                    if (!force && !settings.autoSearch) {
                         val saved = cache.read(key)
                         if (saved == null) {
                             current.collect { send(base.copy(current = it)) }
@@ -347,7 +397,7 @@ internal class AlternativesViewModel(
                     }
                     session = active
                     val health = SourceHealth.monitor(app).state
-                    if (force || settings.automatic)
+                    if (force || settings.autoSearch)
                         launch { active.discover(force, health.value.readings) }
                     try {
                         combine(
@@ -357,45 +407,58 @@ internal class AlternativesViewModel(
                                 health,
                             ) { page, progress, local, monitor ->
                                 val (loading, comparing) = progress
+                                fun display(item: Candidate): Alternative {
+                                    val catalog = eligible.getValue(item.source)
+                                    return Alternative(
+                                        item.key,
+                                        catalog.info.copy(
+                                            languages =
+                                                item.releases?.languages.orEmpty().ifEmpty {
+                                                    if (catalog.extension == null) emptySet()
+                                                    else catalog.info.languages
+                                                },
+                                        ),
+                                        item.title,
+                                        catalog.artwork(item),
+                                        item.score,
+                                        item.releases?.summary(local?.latest),
+                                        monitor.readings.recent(item.source)?.takeUnless {
+                                            !it.status.available && it.checked < item.discovered
+                                        },
+                                        item.key in comparing,
+                                        item.failed,
+                                        item.stale,
+                                        confirmedLanguages = item.releases?.languages.orEmpty(),
+                                        sameProvider = item.source == ownerProvider,
+                                        part = item.part,
+                                    )
+                                }
                                 val rows =
-                                    page.items.map { item ->
-                                        val catalog = eligible.getValue(item.source)
-                                        Alternative(
-                                            item.key,
-                                            catalog.info.copy(
-                                                languages =
-                                                    item.releases?.languages.orEmpty().ifEmpty {
-                                                        if (catalog.extension == null) emptySet()
-                                                        else catalog.info.languages
-                                                    },
-                                            ),
-                                            item.title,
-                                            catalog.artwork(item),
-                                            item.score,
-                                            item.releases?.summary(local?.latest),
-                                            monitor.readings.recent(item.source)?.takeUnless {
-                                                !it.status.available && it.checked < item.discovered
-                                            },
-                                            item.key in comparing,
-                                            item.failed,
-                                            item.stale,
-                                            confirmedLanguages = item.releases?.languages.orEmpty(),
-                                            sameProvider = item.source == ownerProvider,
-                                        )
-                                    }
+                                    if (settings.showAlternatives)
+                                        page.items
+                                            .filter {
+                                                it.readyForDisplay(loading, progress.initial)
+                                            }
+                                            .map(::display)
+                                    else emptyList()
+                                val parts =
+                                    page.items
+                                        .filter { it.part != null }
+                                        .seriesCards(ownerProvider)
+                                        .map(::display)
                                 base.copy(
                                     current = local,
+                                    parts = parts,
                                     results = rows,
                                     done = page.done,
                                     failed = page.failed,
                                     searched = true,
-                                    loading = loading && page.done < eligible.size,
-                                    enriching =
-                                        (loading &&
-                                            page.done == eligible.size &&
-                                            rows.isNotEmpty()) || comparing.isNotEmpty(),
+                                    loading =
+                                        loading ||
+                                            (rows.isEmpty() && progress.initial.isNotEmpty()),
+                                    manualRefresh = force,
                                     error =
-                                        rows.none { !it.stale } &&
+                                        page.items.none { !it.stale } &&
                                             eligible.isNotEmpty() &&
                                             page.failed == eligible.size,
                                 )
@@ -428,7 +491,14 @@ internal class AlternativesViewModel(
                 }
             }
             .flowOn(Dispatchers.IO)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlternativesState())
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                // Wait for persisted visibility before showing loading cards.
+                AlternativesState(
+                    settings = AlternativeSettings(showAlternatives = false, series = false),
+                ),
+            )
 
     fun refresh() {
         if (!alternativeSourcesPreference.get()) return
@@ -438,16 +508,6 @@ internal class AlternativesViewModel(
     fun rescan() {
         if (!alternativeSourcesPreference.get()) return
         reload.value = AtomicBoolean(false)
-    }
-
-    fun save(settings: AlternativeSettings) {
-        viewModelScope.launch(Dispatchers.IO) {
-            app.options().edit {
-                putBoolean("automatic", settings.automatic)
-                putStringSet("languages", settings.languages.toSet())
-                putStringSet("sources", settings.sources.toSet())
-            }
-        }
     }
 
     fun compare(item: Alternative) {
